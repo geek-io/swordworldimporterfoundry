@@ -1,0 +1,15 @@
+<header class="swi-browser-header">
+  <div class="swi-tools">
+    <input type="search" name="search" value="{{s.search}}" placeholder="{{localize "SWI.Browser.Search"}}" autocomplete="off">
+    <select name="source" aria-label="{{localize "SWI.Browser.Source"}}"><option value="">{{localize "SWI.Browser.AnySource"}}</option>{{#each sources}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{value}}</option>{{/each}}</select>
+    {{#if subs.length}}<select name="sub" aria-label="{{localize "SWI.Browser.Type"}}"><option value="">{{localize "SWI.Browser.AnyType"}}</option>{{#each subs}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{value}}</option>{{/each}}</select>{{/if}}
+    {{#if hasLevel}}<span class="swi-levels">{{localize "SWI.Browser.Level"}} <input type="number" name="min" value="{{s.min}}" aria-label="{{localize "SWI.Browser.Min"}}"> – <input type="number" name="max" value="{{s.max}}" aria-label="{{localize "SWI.Browser.Max"}}"></span>{{/if}}
+  </div>
+  <div class="swi-actions">
+    {{#if canWizard}}<button type="button" data-action="wizard"><i class="ra ra-player" inert></i> {{localize "SWI.Browser.Wizard"}}</button>{{/if}}
+    {{#if canGenerator}}<button type="button" data-action="generator"><i class="ra ra-dragon" inert></i> {{localize "SWI.Browser.Generator"}}</button>{{/if}}
+    {{#if gm}}<button type="button" data-action="build"><i class="ra ra-anvil" inert></i> {{localize "SWI.Button.Build"}}</button>
+    <button type="button" data-action="importer"><i class="ra ra-scroll-unfurled" inert></i> {{localize "SWI.Button.Import"}}</button>{{/if}}
+  </div>
+  <nav class="swi-kinds">{{#each kinds}}<button type="button" data-action="kind" data-kind="{{id}}" class="{{#if active}}active{{/if}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}"><i class="ra {{icon}}" inert></i> {{label}} <span>{{n}}</span></button>{{/each}}</nav>
+</header>
