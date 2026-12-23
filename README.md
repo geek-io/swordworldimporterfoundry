@@ -14,7 +14,7 @@ All my work is always free, but a little bit of help is always appreciated!
 **Installing:** in Foundry, go to *Add-on Modules › Install Module* and paste this manifest URL:
 
 ```
-https://github.com/geek-io/swordworldimporter/releases/latest/download/module.json
+https://github.com/geek-io/swordworldimporterfoundry/releases/latest/download/module.json
 ```
 
 Then enable **Sword World Importer** in *Manage Modules* of a world that uses the Sword World 2.5 system.
