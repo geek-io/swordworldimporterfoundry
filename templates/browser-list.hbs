@@ -1,0 +1,13 @@
+<section class="swi-list">
+  {{#if empty}}<p class="swi-empty">{{localize "SWI.Browser.Empty"}}</p>{{/if}}
+  {{#if none}}<p class="swi-empty">{{localize "SWI.Browser.None"}}</p>{{/if}}
+  {{#if rows.length}}
+  <div class="swi-listhead"><span>{{localize "SWI.Browser.Found" n=total}}</span>{{#if gm}}<button type="button" class="swi-link" data-action="allToWorld">{{localize "SWI.Browser.AllToWorld"}}</button>{{/if}}</div>
+  {{#each rows}}
+  <div class="swi-row{{#if selected}} selected{{/if}}" data-action="select" data-uuid="{{uuid}}" data-type="{{type}}" draggable="true" tabindex="0" role="button">
+    <img src="{{img}}" alt="" loading="lazy"><div><strong>{{name}}</strong><span>{{kindLabel}}{{#if sub}} · {{sub}}{{/if}}{{#if detail}} · {{detail}}{{/if}}</span></div>
+  </div>
+  {{/each}}
+  {{#if more}}<button type="button" data-action="more">{{localize "SWI.Browser.More"}}</button>{{/if}}
+  {{/if}}
+</section>

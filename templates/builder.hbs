@@ -1,0 +1,48 @@
+{{#*inline "control"}}
+  {{#if isSelect}}<select name="{{path}}">{{#each options}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select>
+  {{else if isArea}}<textarea name="{{path}}" rows="{{#if wide}}4{{else}}2{{/if}}">{{value}}</textarea>
+  {{else if isCheck}}<input type="checkbox" name="{{path}}"{{#if checked}} checked{{/if}}>
+  {{else if isNumber}}<input type="number" step="1" name="{{path}}" value="{{value}}">
+  {{else}}<input type="text" name="{{path}}" value="{{value}}">{{/if}}
+{{/inline}}
+<section class="swi-builder">
+  <header class="swi-tools">
+    <button type="button" class="swi-portrait" data-action="pickImage" data-tooltip="{{localize "SWI.Builder.Image"}}" aria-label="{{localize "SWI.Builder.Image"}}"><img src="{{img}}" alt=""></button>
+    <div class="swi-headfields">
+      {{#if fromImporter}}<h2><i class="ra {{icon}}" inert></i> {{kindLabel}}</h2>
+      {{else}}
+      <label>{{localize "SWI.Builder.Kind"}} <select name="kind">{{#each kinds}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+      <label>{{localize "SWI.Builder.Source"}} <input type="text" name="source" value="{{source}}"></label>
+      {{/if}}
+    </div>
+  </header>
+  <div class="swi-scroll">
+    {{#each warnings}}<p class="swi-warning">{{this}}</p>{{/each}}
+    <p class="hint">{{#if isMonster}}{{localize "SWI.Builder.DropMonster"}}{{else}}{{localize "SWI.Builder.Drop"}}{{/if}}</p>
+    <div class="swi-grid">
+      {{#each fields}}
+      {{#if isRows}}
+      <fieldset class="swi-rows wide"><legend>{{label}}</legend>
+        {{#each rows}}{{#with this}}
+        <div class="swi-formrow">
+          {{#each fields}}<label class="{{#if isArea}}wide{{/if}} {{type}}"><span>{{label}}</span>{{> control}}</label>{{/each}}
+          <button type="button" class="swi-mini" data-action="removeRow" data-rows="{{../../name}}" data-index="{{index}}" aria-label="{{localize "SWI.Builder.RemoveRow"}}"><i class="ra ra-cancel" inert></i></button>
+        </div>
+        {{/with}}{{/each}}
+        <button type="button" data-action="addRow" data-rows="{{name}}">{{localize "SWI.Builder.AddRow"}}</button>
+      </fieldset>
+      {{else}}
+      <label class="{{#if wide}}wide{{/if}} {{type}}"><span>{{label}}</span>{{> control}}{{#if hint}}<small>{{hint}}</small>{{/if}}</label>
+      {{/if}}
+      {{/each}}
+    </div>
+  </div>
+  <footer class="swi-footer"><div class="swi-actions">
+    {{#if fromImporter}}<button type="submit" data-target="importer" class="swi-primary">{{localize "SWI.Builder.Apply"}}</button>
+    {{else}}
+    <button type="button" data-action="clear">{{localize "SWI.Builder.Clear"}}</button>
+    <button type="submit" data-target="world">{{localize "SWI.Builder.ToWorld"}}</button>
+    <button type="submit" data-target="compendium" class="swi-primary"><i class="ra ra-book" inert></i> <span>{{localize "SWI.Builder.ToPack"}}</span></button>
+    {{/if}}
+  </div></footer>
+</section>

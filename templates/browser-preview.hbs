@@ -1,0 +1,13 @@
+<aside class="swi-preview">
+  {{#if preview}}{{#with preview}}
+  <header><img src="{{img}}" alt=""><div><h2>{{name}}</h2><p>{{detail}}</p>{{#if source}}<p class="swi-src">{{source}}</p>{{/if}}</div></header>
+  <div class="swi-actions">
+    <button type="button" data-action="open">{{localize "SWI.Browser.Open"}}</button>
+    {{#if canActor}}<button type="button" data-action="toActor">{{localize "SWI.Browser.ToActor"}}</button>{{/if}}
+    {{#if canWorld}}<button type="button" data-action="toWorld">{{localize "SWI.Browser.ToWorld"}}</button>{{/if}}
+    {{#if canEdit}}<button type="button" data-action="edit">{{localize "SWI.Browser.Edit"}}</button>{{/if}}
+  </div>
+  <div class="swi-text">{{{html}}}</div>
+  {{#if items.length}}<ul class="swi-items">{{#each items}}<li><img src="{{img}}" alt=""><div><strong>{{name}}</strong>{{#if text}}<p>{{text}}</p>{{/if}}</div></li>{{/each}}</ul>{{/if}}
+  {{/with}}{{else}}<p class="swi-empty">{{localize "SWI.Browser.Pick"}}</p>{{/if}}
+</aside>

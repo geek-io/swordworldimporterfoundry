@@ -1,0 +1,92 @@
+<section class="swi-importer">
+{{#if isChoose}}
+  <div class="swi-scroll">
+    <input type="file" multiple hidden accept="{{accept}}">
+    <div class="swi-drop" data-action="browse" role="button" tabindex="0">
+      <i class="ra ra-scroll-unfurled" inert></i>
+      <strong>{{localize "SWI.Importer.Drop"}}</strong>
+      <span>{{localize "SWI.Importer.Formats"}}</span>
+    </div>
+    {{#if files.length}}
+    <ul class="swi-files">
+      {{#each files}}<li><i class="ra ra-book" inert></i> <span>{{name}}</span> <em>{{size}}</em> <button type="button" class="swi-mini" data-action="removeFile" data-index="{{@index}}" aria-label="{{localize "SWI.Importer.Remove"}}"><i class="ra ra-cancel" inert></i></button></li>{{/each}}
+    </ul>
+    {{/if}}
+    <details class="swi-paste"{{#if opt.paste}} open{{/if}}>
+      <summary>{{localize "SWI.Importer.Paste"}}</summary>
+      <p class="hint">{{localize "SWI.Importer.PasteHint"}}</p>
+      <input type="text" name="pasteName" value="{{opt.pasteName}}" placeholder="{{localize "SWI.Importer.PasteName"}}">
+      <textarea name="paste" rows="10" placeholder="{{localize "SWI.Importer.PasteHere"}}">{{opt.paste}}</textarea>
+    </details>
+    <div class="form-group"><label>{{localize "SWI.Importer.Hint"}}</label>
+      <select name="hint"><option value="">{{localize "SWI.Importer.Detect"}}</option>{{#each kinds}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select>
+      <p class="hint">{{localize "SWI.Importer.HintHint"}}</p></div>
+    <label class="swi-check"><input type="checkbox" name="art"{{#if opt.art}} checked{{/if}}> {{localize "SWI.Importer.Art"}}</label>
+  </div>
+  <footer class="swi-footer"><button type="button" data-action="read" class="swi-primary"><i class="ra ra-telescope" inert></i> <span>{{localize "SWI.Importer.Read"}}</span></button></footer>
+{{/if}}
+{{#if isBusy}}
+  <div class="swi-progress" role="status"><i class="ra ra-hourglass" inert></i><p class="swi-progress-label">{{localize "SWI.Importer.Working"}}</p><progress></progress></div>
+{{/if}}
+{{#if isReview}}
+  <header class="swi-tools">
+    <input type="search" data-filter placeholder="{{localize "SWI.Importer.Filter"}}">
+    <button type="button" data-action="all" data-on="true">{{localize "SWI.Importer.All"}}</button>
+    <button type="button" data-action="all" data-on="false">{{localize "SWI.Importer.None"}}</button>
+  </header>
+  <div class="swi-scroll">
+    {{#each books}}
+    <section class="swi-book">
+      <label class="swi-bookname"><span>{{localize "SWI.Importer.Book"}}</span><input type="text" data-book="{{index}}" value="{{name}}"></label>
+      {{#each notes}}<p class="swi-warning">{{this}}</p>{{/each}}
+      {{#each groups}}
+      <details class="swi-group">
+        <summary><input type="checkbox" data-group aria-label="{{label}}"> <i class="ra {{icon}}" inert></i> <strong>{{label}}</strong> <span class="swi-count"></span></summary>
+        <ul>
+          {{#each rows}}
+          <li data-search="{{search}}">
+            <label><input type="checkbox" data-entry="{{id}}"{{#if checked}} checked{{/if}}> <img src="{{img}}" alt="" loading="lazy" class="{{#if isIcon}}swi-icon{{/if}}"> <span class="swi-name">{{name}}</span></label>
+            <span class="swi-detail">{{detail}}{{#if page}} <em>p. {{page}}</em>{{/if}}</span>
+            {{#if warnings}}<i class="ra ra-help swi-warnicon" data-tooltip="{{warnings}}" aria-label="{{warnings}}"></i>{{/if}}
+            {{#if canEdit}}<button type="button" class="swi-mini" data-action="edit" data-id="{{id}}" aria-label="{{localize "SWI.Importer.Edit"}}" data-tooltip="{{localize "SWI.Importer.Edit"}}"><i class="ra ra-quill-ink" inert></i></button>{{/if}}
+          </li>
+          {{/each}}
+        </ul>
+      </details>
+      {{/each}}
+    </section>
+    {{/each}}
+    {{#if empty}}<p class="swi-empty">{{localize "SWI.Importer.NothingFound"}}</p>{{/if}}
+  </div>
+  <footer class="swi-footer swi-review-footer">
+    <label class="swi-check"><input type="checkbox" name="update"{{#if opt.update}} checked{{/if}}> {{localize "SWI.Importer.Update"}}</label>
+    <label class="swi-check"><input type="checkbox" name="world"{{#if opt.world}} checked{{/if}}> {{localize "SWI.Importer.AlsoWorld"}}</label>
+    <div class="swi-actions">
+      <button type="button" data-action="back">{{localize "SWI.Importer.Back"}}</button>
+      <button type="button" data-action="saveJson">{{localize "SWI.Importer.SaveJson"}}</button>
+      <button type="button" data-action="import" class="swi-primary"><i class="ra ra-book" inert></i> <span></span></button>
+    </div>
+  </footer>
+{{/if}}
+{{#if isDone}}
+  <div class="swi-scroll swi-done">
+    <i class="ra ra-crossed-swords" inert></i>
+    <h2>{{localize "SWI.Importer.Done"}}</h2>
+    <p>{{localize "SWI.Importer.Report" created=report.created updated=report.updated skipped=report.skipped}}</p>
+    {{#if report.world}}<p>{{localize "SWI.Browser.Copied" n=report.world}}</p>{{/if}}
+    {{#if report.failedAny}}<div class="swi-warning"><strong>{{localize "SWI.Importer.Failed"}}</strong><ul>{{#each report.failed}}<li>{{name}}: {{reason}}</li>{{/each}}</ul></div>{{/if}}
+    {{#if report.removed}}<p>{{localize "SWI.Importer.OldRemoved" n=report.removed}}</p>{{/if}}
+    {{#if report.oldAny}}<section class="swi-old">
+      <h3>{{localize "SWI.Importer.OldTitle"}}</h3>
+      <p>{{localize "SWI.Importer.OldText" n=report.oldCount}}</p>
+      <ul>{{#each report.old}}<li><label><input type="checkbox" data-old="{{@index}}" {{#unless keep}}checked{{/unless}}> <span>{{name}}</span> <small>{{where}}{{#if page}}, {{localize "SWI.Importer.OldPage" n=page}}{{/if}}</small></label></li>{{/each}}</ul>
+      <button type="button" data-action="removeOld"></button>
+    </section>{{/if}}
+  </div>
+  <footer class="swi-footer"><div class="swi-actions">
+    <button type="button" data-action="again">{{localize "SWI.Importer.Again"}}</button>
+    {{#if report.any}}{{#unless report.world}}<button type="button" data-action="toWorld">{{localize "SWI.Importer.CopyWorld"}}</button>{{/unless}}{{/if}}
+    <button type="button" data-action="openBrowser" class="swi-primary"><i class="ra ra-telescope" inert></i> <span>{{localize "SWI.Button.Browse"}}</span></button>
+  </div></footer>
+{{/if}}
+</section>

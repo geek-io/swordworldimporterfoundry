@@ -1,0 +1,38 @@
+{
+  "SWI": {
+    "PackPrefix": "SW",
+    "WrongSystem": "Sword World Importer needs the Sword World 2.5 system.",
+    "Button": { "Browse": "Browse Sword World", "Import": "Import", "Build": "Build", "BuildMonster": "Build a monster", "BrowseMonsters": "Browse monsters" },
+    "Kind": { "class": "Class", "raceability": "Ancestry ability", "language": "Language", "feat": "Combat feat", "technique": "Technique", "check": "Skill check", "weapon": "Weapon", "armor": "Armor or shield", "accessory": "Accessory", "gear": "Item", "spell": "Spell", "monster": "Monster", "character": "Character", "table": "Roll table", "journal": "Journal", "raw": "Foundry document" },
+    "Kinds": { "all": "Everything", "class": "Classes", "raceability": "Ancestry abilities", "language": "Languages", "feat": "Combat feats", "technique": "Techniques", "check": "Skill checks", "weapon": "Weapons", "armor": "Armor and shields", "accessory": "Accessories", "gear": "Items", "spell": "Spells", "monster": "Monsters", "character": "Characters", "table": "Roll tables", "journal": "Rules and scenarios", "raw": "Foundry documents" },
+    "WizardFolder": "Character creation", "WizardTaken": "The character wizard needs an Item compendium named \"{name}\", but that name is used by another kind of compendium.", "WizardFailed": "The character wizard's compendiums could not be updated: {reason}",
+    "Sort": { "Title": "Sword World Importer: new folders", "Ask": "{n} imported entries are still in the shared compendiums of version 0.1.0. Move them into folders by book, then item type, then subtype? Make a backup of the world first if you have edited them.", "Now": "Move them", "Later": "Not now", "Working": "Moving entries into their book's folders", "Done": "{n} entries were moved.", "Failed": "Some entries stayed where they were: {names}" },
+    "Note": {
+      "scan": "This PDF has no readable text. It is probably a scan. Run it through a text recognition (OCR) tool first, then import the result.",
+      "partscan": "More than half of the pages have no readable text, so some content may be missing.",
+      "empty": "No Sword World content was recognized. If this is a table, go back and choose what it contains.",
+      "ytsheet": "A ytsheet monster could not be read by the Sword World 2.5 system."
+    },
+    "Importer": {
+      "Title": "Sword World Importer", "Drop": "Drop files here, or click to choose", "Formats": "PDF, JSON, CSV, Excel, Word, HTML, Markdown and plain text", "Remove": "Remove file", "Paste": "Paste text instead", "PasteHint": "Works with stat blocks, rules text, spreadsheet cells and JSON.", "PasteName": "Name of the source", "PasteHere": "Paste here", "PastedName": "Pasted text",
+      "Hint": "Tables contain", "Detect": "Detect automatically", "HintHint": "Only used for CSV, Excel and JSON rows that do not say what they are.", "Art": "Take pictures from the PDF for items, characters and monsters", "Read": "Read files", "Working": "Working", "NothingChosen": "Choose a file or paste some text first.",
+      "Unsupported": "{name}: this file type is not supported.", "Password": "{name} is protected by a password. Remove the password and try again.", "ReadFailed": "{name} could not be read: {reason}",
+      "Busy": { "read": "Reading {name}", "art": "Taking pictures from {name}", "pictures": "Saving pictures", "write": "Writing {pack}", "world": "Copying into the world" },
+      "Filter": "Filter the list", "All": "Select all", "None": "Select none", "Book": "Book", "Edit": "Check and edit", "NothingFound": "Nothing to import was found.", "Update": "Replace entries already imported from the same book", "AlsoWorld": "Also copy into the world", "Back": "Back", "SaveJson": "Save as JSON", "Import": "Import {n}",
+      "Done": "Import finished", "Report": "{created} new, {updated} replaced, {skipped} left as they were.", "Failed": "These could not be imported:", "OldTitle": "Left from an earlier import",
+      "OldText": "{n} entries of this book are in the compendiums but no longer in this reading of it, for example lore pages that are now monsters. Entries made or changed by hand are not ticked. Copies in the world are not touched.",
+      "OldPage": "page {n}",
+      "OldRemove": "Delete {n} old entries",
+      "OldRemoved": "{n} old entries deleted.",
+      "Again": "Import more", "CopyWorld": "Copy into the world", "World": "Copy into the world"
+    },
+    "Builder": {
+      "Title": "Sword World Builder", "OwnSource": "Homebrew", "Kind": "Kind", "Source": "Book", "Image": "Choose a picture", "Drop": "Drop an entry here to start from it.", "DropMonster": "Drop a monster here to start from it, or drop spells, feats and items to add them as unique skills and loot.", "AddRow": "Add", "RemoveRow": "Remove", "Clear": "Start over", "Apply": "Apply changes", "ToWorld": "Create in the world", "ToPack": "Save to compendium",
+      "SavedWorld": "{name} was created in the world.", "SavedPack": "{name} was saved to the compendium.", "Failed": "It could not be saved: {reason}", "CannotUse": "{name} cannot be opened in the builder.", "NoResults": "Add at least one result.", "NoParts": "Add at least one attack or part.", "BadFormula": "\"{formula}\" is not a valid roll."
+    },
+    "Browser": {
+      "Title": "Sword World Browser", "Search": "Search by name", "Source": "Book", "AnySource": "Every book", "Type": "Type", "AnyType": "Every type", "Level": "Level", "Min": "Lowest level", "Max": "Highest level", "Wizard": "Create character", "Generator": "Monster generator", "Empty": "There is nothing in the compendiums yet. Import a book to fill them.", "None": "Nothing matches.", "Found": "{n} entries", "More": "Show more", "Pick": "Choose an entry to see it here.",
+      "Open": "Open sheet", "ToActor": "Give to a character", "ToWorld": "Copy into the world", "Edit": "Open in builder", "AllToWorld": "Copy all into the world", "AllToWorldAsk": "Copy {n} entries into the world?", "Copied": "{n} copied into the world.", "NoActor": "You have no character to give this to.", "Actor": "Character", "Add": "Give", "Added": "{actor} received {item}."
+    }
+  }
+}
