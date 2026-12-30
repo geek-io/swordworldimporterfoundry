@@ -2,14 +2,14 @@
  * Turns entries into Foundry document data for the Sword World 2.5 system. Pure functions: the caller supplies icons,
  * extracted art and localised labels through `ctx`.
  */
-import { KINDS, RAW_KINDS, CLASS_TYPES, WEAPON_CATEGORIES, ARMOR_CATEGORIES, ITEM_TYPES, MONSTER_CLASSES, classInfo, partOf, schoolLabel, schoolOf } from "./kinds.js";
+import { ARTS, KINDS, RAW_KINDS, CLASS_TYPES, WEAPON_CATEGORIES, ARMOR_CATEGORIES, ITEM_TYPES, MONSTER_CLASSES, classInfo, partOf, schoolLabel, schoolOf } from "./kinds.js";
 import { featFlags, raceFlags, spellChanges, durationRounds, weaknessChanges, critImmunity } from "./automation.js";
 import { clean, esc, has, int, key, slug, toHtml } from "./util.js";
 
 export const MODULE_ID = "swordworldimporter";
 
 /** Identity of an entry inside its book: re-importing the same book updates the document with this key. */
-export const entryKey = (e) => [e.kind, slug(e.name), e.kind === "raceability" || e.kind === "language" ? slug(e.race) : "", e.kind === "check" ? slug(e.group) : "", e.variant ? slug(e.variant) : ""].filter(Boolean).join(":");
+export const entryKey = (e) => [e.kind, slug(e.name), e.kind === "raceability" || e.kind === "language" ? slug(e.race) : "", e.kind === "check" ? slug(e.group) : "", e.kind === "art" ? slug(e.artType) : "", e.variant ? slug(e.variant) : ""].filter(Boolean).join(":");
 
 const sourceLine = (e, ctx) => (ctx.source || e.page ? `<p class="swi-source"><em>${esc([ctx.source, e.page ? `p. ${e.page}` : ""].filter(Boolean).join(", "))}</em></p>` : "");
 /** The entry without reader-only fields, kept on the document so that the builder can open it again. */
@@ -17,7 +17,7 @@ export function plainEntry(e) {
   const { art, artKey, critCells, chapters, warnings, selected, fromList, raceAbilities, ...rest } = e;
   return rest;
 }
-const EDITABLE = new Set(["class", "weapon", "armor", "accessory", "gear", "spell", "feat", "raceability", "language", "check", "technique", "monster", "table"]);
+const EDITABLE = new Set(["class", "weapon", "armor", "accessory", "gear", "spell", "feat", "raceability", "language", "check", "technique", "art", "monster", "npc", "table"]);
 const flagsFor = (e, ctx, extra = {}) => ({ [MODULE_ID]: { key: entryKey(e), kind: e.kind, source: ctx.source ?? "", sourceId: ctx.sourceId ?? "", page: e.page ?? null, ...(ctx.byHand ? { byHand: true } : {}), ...(EDITABLE.has(e.kind) ? { entry: plainEntry(e) } : {}), ...extra } });
 const iconOf = (e, ctx) => ctx.art?.(e) || ctx.icon?.(e) || "icons/svg/item-bag.svg";
 const fact = (label, v) => (has(v) ? `<li><strong>${esc(label)}:</strong> ${esc(v)}</li>` : "");
@@ -31,6 +31,29 @@ const powerFields = (e, { heal = "" } = {}) => ({
   usepower: has(e.power), power: has(e.power) ? Number(e.power) : null, cvalue: has(e.power) ? (heal ? 13 : e.crit || 10) : null,
   ...(heal ? { applypower: "on", pwpdbt: false, pwmdbt: false, pwcdbt: false, pwhrbt: heal === "hp", pwmrbt: heal === "mp" } : {}),
 });
+
+/** How a printed resistance is stored: which check is made, and what success does. */
+const resistOf = (text) => {
+  const r = key(text), result = /half|halve/.test(r) ? "halving" : /^neg|negate|cancel|neutral/.test(r) ? "none" : /shorten/.test(r) ? "shortening" : /vanish|disappear/.test(r) ? "disappear" : /optional|voluntary/.test(r) ? "any" : /inevitable|can ?not|can t|impossible/.test(r) ? "decide" : "";
+  return { type: result && result !== "decide" ? "Mndres" : "", result };
+};
+/** "1(10m)/Shot" and "10 m" as the system writes them: "10 m/Shot". */
+const reach = (range) => { const t = clean(range), m = t.match(/(\d+)\s*m\b/i)?.[1], form = t.split("/")[1]?.trim(); return m ? `${m} m/${form || "-"}` : t; };
+const propOf = (text, map) => { const k = key(text); return map.find(([re]) => re.test(k))?.[1] ?? ""; };
+const MIND = [[/psychic.*weak|weak.*psychic/, "mentalw"], [/psychic|mental/, "mental"], [/curse/, "curse"]];
+/** What each class ability's own item type holds besides the fields they all share. */
+const ART = {
+  song: (e) => ({ type: "song", sing: e.singing ?? "", pet: e.pet ?? "", singpoint: int(e.flourish), upget: int(e.base?.up), downget: int(e.base?.down), charmget: int(e.base?.charm), upadd: int(e.extra?.up), downadd: int(e.extra?.down), charmadd: int(e.extra?.charm), ...cond(e), prop: propOf(e.attribute, MIND) }),
+  finale: (e) => ({ type: "final", upcost: int(e.rhythmCost?.up), downcost: int(e.rhythmCost?.down), charmcost: int(e.rhythmCost?.charm), ...cond(e), prop: propOf(e.attribute, [[/fire.*wind|wind.*fire/, "fandw"], [/ice.*(?:lightning|thunder)|water.*lightning/, "iandt"], [/ice|water/, "ice"], [/wind/, "wind"], [/impact|bludgeon|shock/, "impact"], ...MIND]) }),
+  stunt: (e) => ({ premise: e.needs ?? "", support: e.mounts ?? "", rtpart: e.part ?? "", basempcost: int(e.text.match(/(?:spends?|consumes?|costs?)[^.]{0,20}?(\d+) MP/i)?.[1]) }),
+  evocation: (e) => ({ time: durationRounds(e.duration), target: e.target ?? "", rangeshape: reach(e.range), ...Object.fromEntries(["red", "green", "black", "white", "gold"].map((c) => [c, new RegExp(c, "i").test(e.cards ?? "") ? int(e.cards.match(new RegExp(`${c}\\D{0,3}(\\d)`, "i"))?.[1], 1) : 0])) }),
+  aspect: (e) => { const cost = clean(e.cost), n = (cost.match(/\d+/g) ?? []).map(Number); return { type: propOf(`${cost} ${e.name}`, [[/heaven/, "ten"], [/earth/, "chi"], [/spirit|human/, "jin"]]), time: durationRounds(e.duration), mincost: n[0] ?? 0, maxcost: n.at(-1) ?? 0, prop: propOf(e.attribute, [[/lightning|thunder/, "thunder"], ...MIND]) }; },
+  tactic: (e) => ({ type: /^maneuver/i.test(e.name) ? "camp" : "drum", cost: /^none$/i.test(e.cost) ? "0" : e.cost ?? "", line: propOf(e.line, [[/attack/, "attack"], [/evasion|dodge/, "dodge"], [/defen/, "deffence"], [/resist/, "resist"], [/inspir/, "inspire"]]), rank: e.rank ?? "", get: e.gain ?? "", premise: /^when/i.test(e.needs) ? "" : e.needs ?? "", cond: /^when/i.test(e.needs) ? e.needs : "" }),
+  essence: (e) => { const n = (clean(e.cost).match(/\d+/g) ?? []).map(Number); return { basehpcost: n.length ? String(n[0]) : "", maxhpcost: n.length > 1 ? n.at(-1) : 0, premise: e.needs ?? "", target: e.target ?? "", rangeshape: reach(e.range), time: durationRounds(e.duration) }; },
+  infusion: (e) => ({ type: e.race ? "race" : "common", race: e.race ?? "", premise: e.needs ?? "", itpart: e.part ?? "", humanoid: e.human ?? "" }),
+};
+const cond = (e) => { const n = (re) => int(clean(e.condition).match(re)?.[1]); return { upcond: n(/⮭\s*(\d+)/), downcond: n(/⮯\s*(\d+)/), charmcond: n(/[♡♥]\s*(\d+)/u) }; };
+const notes = (o) => { const t = o && `${o.up ? `⮭${o.up}` : ""}${o.down ? `⮯${o.down}` : ""}${o.charm ? `♡${o.charm}` : ""}`; return t || ""; };
 
 /** Whether a combat feat is declared when it is used, rather than always working. */
 const isDeclared = (e, f = featFlags(e)) => f?.how === "declare" || (!!e.summary && has(e.applies) && !e.learned) || /\bmust be declared|\bmay declare\b/i.test(e.text);
@@ -55,8 +78,6 @@ const BUILD = {
     const form = /^(?:none|-)?$/i.test(clean(e.format)) ? "-" : clean(e.format).replace(/^specified point$/i, "Target");
     const rounds = durationRounds(e.duration);
     const time = /^\d+\s*rounds?$/i.test(clean(e.duration)) ? `${rounds * 10} seconds (${rounds} rd.)` : clean(e.duration) || "Instant";
-    const r = key(e.resistance);
-    const result = /half|halve/.test(r) ? "halving" : /^neg|negate|cancel|neutral/.test(r) ? "none" : /shorten/.test(r) ? "shortening" : /vanish|disappear/.test(r) ? "disappear" : /optional|voluntary/.test(r) ? "any" : /inevitable|can ?not|can t|impossible/.test(r) ? "decide" : "";
     const changes = spellChanges(e);
     const len = durationRounds(e.duration) || durationRounds(e.text);
     const img = iconOf(e, ctx);
@@ -64,7 +85,7 @@ const BUILD = {
     const html = toHtml(e.text) + facts(fact("Magic", schoolLabel(e.school)), fact("Cost", `MP ${e.mp}`), fact("Target", e.target), fact("Range", e.range), fact("Format", e.format), fact("Duration", e.duration), fact("Resistance", e.resistance), fact("Attribute", e.attribute)) + powerHtml(e.powerTable) + sourceLine(e, ctx);
     return item(e, ctx, "spell", {
       type: e.school, level: int(e.level, 1), basempcost: int(e.mp), target: clean(e.target), rangeshape: metres ? `${metres} m/${form}` : `${clean(e.range) || "Caster"}/${form}`, time, prop: "",
-      resist: "", resistinfo: { type: result && result !== "decide" ? "Mndres" : "", result }, main: !e.minor, aux: !!e.minor, prep: !!e.prep, constant: false, decla: false, overview: clean(e.text),
+      resist: "", resistinfo: resistOf(e.resistance), main: !e.minor, aux: !!e.minor, prep: !!e.prep, constant: false, decla: false, overview: clean(e.text),
       ...(has(e.power) ? { usepower: true, power: Number(e.power), cvalue: e.heals ? 13 : e.crit || 10, applypower: "custom", pwpdbt: false, pwmdbt: !e.heals, pwcdbt: false, pwhrbt: !!e.heals, pwmrbt: false } : {}),
     }, { effects, html });
   },
@@ -74,7 +95,8 @@ const BUILD = {
     return item(e, ctx, "combatability", {
       type: isDeclared(e, f) ? "declaration" : "constant", condtype: e.learned ? "learn" : "", cond: e.prereq ?? "", use: e.use ?? "", app: e.applies ?? "", risk: e.risk ?? "",
       overview: clean(e.text), clickitem: f?.how === "always" || !f ? "description" : "all",
-    }, { flags: f ? { sw25: { feat: f } } : {}, html: (e.summary ? `<p><strong>${esc(e.summary)}</strong></p>` : "") + facts(fact("Prerequisites", e.prereq), fact("Use", e.use), fact("Applies to", e.applies), fact("Risk", e.risk)) + toHtml(e.text) + sourceLine(e, ctx),
+      ...(e.secret ? { secret: true, honercost: int(e.reputation), sectype: e.secretType ?? "", limcond: e.limit ?? "", scholl: e.school ?? "" } : {}),
+    }, { flags: f ? { sw25: { feat: f } } : {}, html: (e.summary ? `<p><strong>${esc(e.summary)}</strong></p>` : "") + facts(fact("Prerequisites", e.prereq), fact("Use", e.use), fact("Applies to", e.applies), fact("Risk", e.risk), ...(e.secret ? [fact("Reputation", e.reputation), fact("Equipment", e.limit), fact("Kind of secret", e.secretType)] : [])) + toHtml(e.text) + sourceLine(e, ctx),
       // an unconditional bonus is an Active Effect, as in the system's own talent builder
       effects: f?.how === "always" && f.where === "any" && f.rules[0]?.s === "eva" ? [{ name: e.name, img: iconOf(e, ctx), transfer: true, disabled: false, system: { changes: [{ key: "system.attributes.efdodgemod", type: "add", value: String(f.rules[0].n), phase: "initial" }] } }] : [] });
   },
@@ -92,7 +114,17 @@ const BUILD = {
   },
   language: (e, ctx) => item(e, ctx, "language", { conversation: !!e.talk, reading: !!e.read }),
   check: (e, ctx) => item(e, ctx, "check", { checkabi: e.ability, checkskill: e.classes?.length ? e.classes.map((c) => classInfo(c)?.name ?? c).join(" or ") : "adv", overview: clean(e.text) }, { html: toHtml(e.text) + (e.note ? `<p><em>${esc(e.note)}</em></p>` : "") + sourceLine(e, ctx) }),
-  technique: (e, ctx) => item(e, ctx, "enhancearts", { level: int(e.level, 1), basempcost: int(e.mp), time: e.duration ?? "", overview: clean(e.text), main: false, aux: true, prep: false, constant: false, decla: false }),
+  technique: (e, ctx) => item(e, ctx, "enhancearts", { level: int(e.level, 1), basempcost: int(e.mp), time: e.duration ?? "", overview: clean(e.text), main: false, aux: !e.prep, prep: !!e.prep, constant: false, decla: false }, { html: (e.summary ? `<p><strong>${esc(e.summary)}</strong></p>` : "") + toHtml(e.text) + facts(fact("Duration", e.duration)) + sourceLine(e, ctx) }),
+
+  art: (e, ctx) => {
+    const kind = ARTS[e.artType] ?? ARTS.song, any = e.minor || e.prep || e.major || e.declared;
+    const html = (e.summary ? `<p><strong>${esc(e.summary)}</strong></p>` : "") + facts(fact("Class", `${kind.cls}, level ${int(e.level, 1)}`), fact("Ancestry", e.race), fact("Prerequisites", e.needs), fact("Cost", e.cost), fact("Material cards", e.cards), fact("Line", [e.line, e.rank].filter(Boolean).join(", ")), fact("Edge gained", e.gain), fact("Mounts", e.mounts), fact("Body part", e.part), fact("Usable in human form", e.human),
+      fact("Singing", e.singing), fact("Pet", e.pet), fact("Rhythm needed", e.condition), fact("Base rhythm", notes(e.base)), fact("Flourish value", e.flourish || ""), fact("Extra rhythm", notes(e.extra)), fact("Target", e.target), fact("Range", e.range), fact("Duration", e.duration), fact("Resistance", e.resistance), fact("Attribute", e.attribute)) + toHtml(e.text) + powerHtml(e.powerTable) + sourceLine(e, ctx);
+    return item(e, ctx, kind.type, {
+      level: int(e.level, 1), overview: clean(e.summary || e.text), resistinfo: resistOf(e.resistance), main: !!e.major, aux: !!e.minor, prep: !!e.prep, decla: !!e.declared, constant: !any && !["song", "finale"].includes(e.artType),
+      ...(has(e.power) ? { usepower: true, power: Number(e.power), cvalue: e.heals ? 13 : e.crit || 10, applypower: "custom", pwpdbt: false, pwmdbt: !e.heals, pwcdbt: false, pwhrbt: !!e.heals, pwmrbt: false } : {}), ...ART[e.artType]?.(e),
+    }, { html });
+  },
 
   monster: (e, ctx) => {
     const L = ctx.label ?? ((k, d) => d);
@@ -132,7 +164,8 @@ const BUILD = {
 
   character: (e, ctx) => {
     const all = ctx.entries ?? [];
-    const by = (kind, name) => { const k = key(name); return all.find((x) => x.kind === kind && key(x.name) === k) ?? all.find((x) => x.kind === kind && k.startsWith(`${key(x.name)} `)); };
+    const by = (kind, name) => own(kind, name) ?? ctx.library?.get(`${kind}|${key(name)}`) ?? null;
+    const own = (kind, name) => { const k = key(name); return all.find((x) => x.kind === kind && key(x.name) === k) ?? all.find((x) => x.kind === kind && k.startsWith(`${key(x.name)} `)); };
     const mine = (kind) => all.filter((x) => x.kind === kind && x.chapters?.includes(e.race));
     const items = [];
     const add = (x, patch = {}) => { if (!x) return; const d = buildEntry(x, ctx).data; delete d.flags[MODULE_ID].entry; Object.assign(d.system, patch); items.push(d); };
@@ -146,6 +179,7 @@ const BUILD = {
       // "Weapon Proficiency A/Sword" is the printed "Weapon Proficiency A/**" with the choice filled in
       const x = by("feat", n) ?? all.find((o) => o.kind === "feat" && o.name.includes("**") && key(n).startsWith(key(o.name.split("**")[0])));
       if (x && !has_("combatability", n)) add({ ...x, name: n });
+      else if (!x && e.printed) add({ kind: "feat", name: n, text: "", prereq: "", use: "", applies: "", risk: "", learned: false });
     }
     if (e.learnsSpells) for (const c of e.classes) {
       const school = schoolOf(classInfo(c.name)?.name ?? c.name);
@@ -159,7 +193,8 @@ const BUILD = {
         const base = key(n).replace(/\b[12]h\b/g, "").trim();
         const dup = items.some((i) => i.type === "weapon" && key(i.name).replace(/\b[12]h\b/g, "").trim() === base);
         firstWeapon ||= w.name; add(w, { equip: !dup, quantity: 1 });
-      } else if (a) { if (a.category === "shield") { if (shield) continue; shield = true; } add(a, { equip: true, quantity: 1 }); }
+      } else if (!a && e.printed) add({ kind: "gear", name: n, itemType: "", price: 0, text: "" }, { quantity: 1 });   // the book that has this weapon was not imported yet
+      else if (a) { if (a.category === "shield") { if (shield) continue; shield = true; } add(a, { equip: true, quantity: 1 }); }
     }
     for (const b of e.inventory) add({ ...(by("gear", b.name) ?? { kind: "gear", itemType: "", price: 0, text: b.text ?? "" }), name: b.name, qty: b.qty }, { quantity: b.qty });
     const names = e.classes.map((c) => ({ ...classInfo(c.name), level: c.level })).filter((c) => c.name);
@@ -178,6 +213,16 @@ const BUILD = {
     };
   },
 
+  npc: (e, ctx) => {
+    const img = ctx.art?.(e) || ctx.icon?.(e) || "icons/svg/mystery-man.svg", hp = int(e.hp), mp = int(e.mp);
+    const html = facts(fact("Known as", e.nick), fact("Role", e.job), fact("Ancestry", e.race), fact("Gender", e.gender), fact("Age", e.age), fact("Adventurer level", e.level || ""), fact("Classes", e.classes), fact("Languages", e.languages)) + toHtml(e.text) + (e.html ?? "") + sourceLine(e, ctx);
+    return {
+      name: e.name, type: "npc", img, prototypeToken: { texture: { src: img }, name: e.name, disposition: 0 },
+      system: { race: e.race ?? "", biography: html, overview: [e.nick && `"${e.nick}"`, e.job].filter(Boolean).join(", "), attributes: { age: e.age ?? "", gender: e.gender ?? "", advlevel: { value: e.level ? String(e.level) : "" } }, hpbase: hp, mpbase: mp, hp: { value: hp, max: hp }, mp: { value: mp, max: mp } },
+      flags: flagsFor(e, ctx),
+    };
+  },
+
   table: (e, ctx) => ({
     name: e.name, img: iconOf(e, ctx), description: toHtml(e.text) + sourceLine(e, ctx), formula: e.formula, replacement: true, displayRoll: true,
     results: e.results.map((r) => ({ type: "text", name: r.text.length > 90 ? "" : r.text, description: r.text.length > 90 ? toHtml(r.text) : "", range: r.range, weight: r.range[1] - r.range[0] + 1 })), flags: flagsFor(e, ctx),
@@ -186,9 +231,10 @@ const BUILD = {
   journal: (e, ctx) => ({
     name: e.name, flags: flagsFor(e, ctx),
     pages: e.pages.map((p, i) => {
+      if (p.raw) { const { _id, _stats, ...page } = p.raw; return { ...page, sort: (i + 1) * 100000 }; }
       const src = p.image ? ctx.pageImage?.(p.image) : null;
       return src ? { name: p.name, type: "image", src, sort: (i + 1) * 100000, title: { show: false, level: 1 } }
-        : { name: p.name, type: "text", sort: (i + 1) * 100000, title: { show: true, level: Math.min(3, p.level ?? 1) }, text: { format: 1, content: p.html || (p.image ? `<p>This page is a full-page picture in the book (p. ${p.image}).</p>` : "") } };
+        : { name: p.name, type: "text", sort: (i + 1) * 100000, title: { show: true, level: Math.min(3, p.level ?? 1) }, text: { format: 1, content: p.html?.replace(/<figure data-swi-pic="([\d:.,]+)"><\/figure>/g, (_, id) => { const pic = ctx.pageImage?.(id); return pic ? `<figure class="swi-pic"><img src="${esc(pic)}" alt=""></figure>` : ""; }) || (p.image ? `<p>This page is a full-page picture in the book (p. ${p.image}).</p>` : "") } };
     }),
   }),
 };
@@ -202,12 +248,14 @@ export function folderOf(e) {
     case "accessory": return [/^foot$/i.test(e.part) ? "Feet" : e.part || "Other"];
     case "gear": return [ITEM_TYPES[e.itemType] ?? ITEM_TYPES[""]];
     case "spell": return e.school === "priest" ? [schoolLabel(e.school), e.god || "Basic", level] : [schoolLabel(e.school), level];
-    case "feat": return [e.learned ? "Automatic" : isDeclared(e) ? "Active" : "Passive"];
+    case "art": { const l = `Level ${int(e.level, 1)}`; return e.artType === "song" ? ["Songs", l] : e.artType === "finale" ? ["Finales", l] : e.artType === "infusion" ? [e.race || "Common", l] : e.artType === "tactic" ? [/^maneuver/i.test(e.name) ? "Maneuvers" : "Stratagems", l] : [l]; }
+    case "feat": return e.secret ? ["School Secrets", isDeclared(e) ? "Active" : "Passive"] : [e.learned ? "Automatic" : isDeclared(e) ? "Active" : "Passive"];
     case "raceability": case "language": return [e.race || "Other"];
     case "check": return [e.group ? `${e.group} Checks` : "Other Checks"];
     case "class": return [CLASS_TYPES[e.classType] ?? "Other Classes"];
     case "monster": return /^familiar\b/i.test(e.name) ? ["Familiars"] : e.mount ? ["Mounts", MONSTER_CLASSES[e.classType] ?? "Other", e.mount] : [MONSTER_CLASSES[e.classType] ?? "Other", level];
     case "character": return [e.race].filter(Boolean);
+    case "npc": return e.fellow ? ["Fellows"] : [clean(String(e.race ?? "").replace(/\s*[([?].*$/, "")) || "Other"];
     case "table": return e.group ? [e.group] : [];
     default: return e.folder ?? [];
   }
@@ -226,5 +274,5 @@ export function buildEntry(e, ctx = {}) {
   const k = KINDS[e.kind], make = BUILD[e.kind];
   if (!k || !make) throw new Error(`Unknown entry kind: ${e.kind}`);
   const folder = [...(folderOf(e)), ...(e.subfolder ?? [])].filter(Boolean);
-  return { pack: k.pack, documentName: k.type, folder: folder.slice(0, 3), data: make(e, ctx), key: entryKey(e) };
+  return { pack: e.kind === "art" ? ARTS[e.artType]?.pack ?? "other" : k.pack, documentName: k.type, folder: folder.slice(0, 3), data: make(e, ctx), key: entryKey(e) };
 }

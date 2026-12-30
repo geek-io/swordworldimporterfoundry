@@ -12,6 +12,9 @@ import { KINDS } from "../scripts/core/kinds.js";
 import { ratingOf } from "../scripts/core/power.js";
 import { itemBoxes, withBookmarks } from "../scripts/core/parse-supplement.js";
 import { actionCharts } from "../scripts/core/parse-bestiary.js";
+import { cardLists, languagesIn } from "../scripts/core/parse-lists.js";
+import { nameIndex, targetsOf } from "../scripts/core/pictures.js";
+import { bonusOf, formEntries, nearestWord } from "../scripts/core/ocr-entries.js";
 
 /** A small zip file, enough for the DOCX and XLSX readers. */
 function zip(files) {
@@ -202,4 +205,37 @@ test("action charts become roll tables", () => {
   p.row(80, 9, c, 40); for (const [n, r] of ["1-2", "3-5", "6"].entries()) p.row(89.5 + n * 9.5, 9, [[r, 24], [`Foe ${n}`, 80], ["Attack", 120]], 40);
   const [t] = actionCharts(strip(p), p.items, (i) => i.f.endsWith("Head"), new Set());
   assert.equal(t.name, "Test Imp: Action Chart"); assert.deepEqual(t.results.map((r) => r.range), [[1, 2], [3, 5], [6, 6]]); assert.equal(t.results[0].text, "Target: Foe 0; Action: Attack");
+});
+test("gear lists with a card and a Power Table for each weapon", () => {
+  const p = page(1), c = [70, 90, 40, 60, 40];
+  const line = (y, texts) => { let x = 40; texts.forEach((t, i) => { if (t) p.put(t, x, y, 8); x += c[i]; }); };
+  line(80, ["Name", "Subcategory", "Min STR", "Range", "Price"]); line(92, ["Test Blade", "Sword B", "9", "-", "150"]);
+  p.put("Stance", 40, 104, 8); p.put("Acc.", 74, 104, 8); p.put("Spacing Modifiers (0/1/2/3)", 180, 104, 8);
+  [["+1", 78], ["+1", 123], ["+1", 194], ["0", 268], ["-1", 339]].forEach(([t, x]) => p.put(t, x, 115, 8));
+  p.put("1H", 40, 126, 8); p.put("Power", 68, 126, 8);
+  "③④⑤⑥⑦⑧⑨⑩⑪⑫".split("").forEach((t, i) => { p.put(t, 100 + i * 24, 126, 8); p.put(String(i), 102 + i * 24, 137, 8); });
+  p.put("CritV", 340, 126, 8); p.put("ExtrD", 366, 126, 8); p.put("9", 72, 137, 8); p.put("⑩", 344, 137, 8); p.put("+1", 370, 137, 8);
+  const used = new Set(), [w] = cardLists(strip(p), p.items, used);
+  assert.deepEqual([w.name, w.category, w.rank, w.minStr, w.price, w.power, w.accuracy, w.crit, w.damage, w.usage], ["Test Blade", "sword", "B", 9, 150, 9, 1, 10, 1, "1H"]);
+  assert.deepEqual(w.powerTable, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]); assert.match(w.text, /: \+1 \/ \+1 \/ 0 \/ -1/); assert.equal(used.size, p.items.length);
+});
+test("starting languages in running text", () => {
+  const said = (t) => languagesIn(t).map((l) => `${l.name}${l.talk ? " t" : ""}${l.read ? " r" : ""}`);
+  assert.deepEqual(said("Tests can speak Sylvan, as well as speak, read and write Trade Common."), ["Sylvan t", "Trade Common t r"]);
+  assert.deepEqual(said("Tests can read and write Trade Common, as well as any one other language."), ["Trade Common r"]);
+  assert.deepEqual(said("Tests can speak , read , and write Barbaric and Trade Common . They can also speak Youma."), ["Barbaric t r", "Trade Common t r", "Youma t"]);
+});
+test("picture files are matched to entries by name", () => {
+  const index = nameIndex([{ kind: "monster", name: "Test Boar" }, { kind: "monster", name: "Goblin Tester (Level 3)" }]);
+  assert.deepEqual(targetsOf("Test Boar.png", index).map((e) => e.name), ["Test Boar"]);
+  assert.deepEqual(targetsOf("Test Bohr.png", index).map((e) => e.name), ["Test Boar"]);
+  assert.deepEqual(targetsOf("City Map.jpg", index), []);
+});
+test("a character sheet that was read from a picture", () => {
+  const values = { name: "", race: "Hunan", level: "3", classes: [{ t: "Fightcr" }, { t: "Priest (Test God)" }], levels: ["3", ""], "score.dex": "12+3", "mod.dex": "2", "score.agi": "14", "mod.agi": "2", "score.str": "18", "mod.str": "3", "score.vit": "15", "mod.vit": "2", "score.int": "10", "mod.int": "1", "score.mnd": "12", "mod.mnd": "2" };
+  const [e] = formEntries([{ num: 1, title: "Test Hero", lines: [], forms: [{ id: "front", values }] }, { num: 2, lines: [], forms: [{ id: "back", values: { hp: "24", mp: "18", money: "906" } }] }]);
+  assert.deepEqual([e.name, e.race, e.god, e.level, e.hp, e.mp, e.money, e.ocr], ["Test Hero", "Human", "Test God", 3, 24, 18, 90, true]);
+  assert.deepEqual(e.classes, [{ name: "Fighter", level: 3 }, { name: "Priest", level: 2 }]);   // the second level comes from the MP
+  assert.equal(e.abilities.dex, 15); assert.match(e.warnings.join(" "), /Read from a picture/);
+  assert.equal(bonusOf("4(11)"), 4); assert.equal(bonusOf("411"), 4); assert.equal(nearestWord("Grapplcr", ["Fighter", "Grappler"]), "Grappler");
 });

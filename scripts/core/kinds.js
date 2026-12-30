@@ -8,6 +8,7 @@ export const KINDS = {
   language: { pack: "languages", type: "Item", icon: "ra-speech-bubble" },
   feat: { pack: "feats", type: "Item", icon: "ra-sword" },
   technique: { pack: "techniques", type: "Item", icon: "ra-lightning-bolt" },
+  art: { pack: "songs", type: "Item", icon: "ra-aura" },
   check: { pack: "checks", type: "Item", icon: "ra-perspective-dice-six" },
   weapon: { pack: "weapons", type: "Item", icon: "ra-crossed-swords" },
   armor: { pack: "armor", type: "Item", icon: "ra-vest" },
@@ -16,23 +17,32 @@ export const KINDS = {
   spell: { pack: "spells", type: "Item", icon: "ra-crystal-wand" },
   monster: { pack: "monsters", type: "Actor", icon: "ra-monster-skull" },
   character: { pack: "characters", type: "Actor", icon: "ra-double-team" },
+  npc: { pack: "npcs", type: "Actor", icon: "ra-aware" },
   table: { pack: "tables", type: "RollTable", icon: "ra-perspective-dice-random" },
+  picture: { pack: null, type: null, icon: "ra-pawn" },
   journal: { pack: "rules", type: "JournalEntry", icon: "ra-book" },
   raw: { pack: "other", type: "Item", icon: "ra-gears" },
 };
 
 /** Compendiums a book can have: one for each Foundry document type. [name, document, label] */
 export const PACKS = [
-  ["classes", "Item", "Classes"], ["raceabilities", "Item", "Racial Abilities"], ["languages", "Item", "Languages"], ["feats", "Item", "Combat Feats"], ["techniques", "Item", "Techniques"], ["checks", "Item", "Skill Checks"],
-  ["weapons", "Item", "Weapons"], ["armor", "Item", "Armor"], ["accessories", "Item", "Accessories"], ["items", "Item", "Items"], ["spells", "Item", "Spells"], ["monsters", "Actor", "Monsters"], ["characters", "Actor", "Characters"],
+  ["classes", "Item", "Classes"], ["raceabilities", "Item", "Racial Abilities"], ["languages", "Item", "Languages"], ["feats", "Item", "Combat Feats"], ["techniques", "Item", "Techniques"], ["songs", "Item", "Spellsongs"], ["stunts", "Item", "Mounted Stunts"], ["evocations", "Item", "Evocations"], ["aspects", "Item", "Aspects"], ["stratagems", "Item", "Stratagems"], ["weavings", "Item", "Essence Weavings"], ["infusions", "Item", "Infusions"], ["checks", "Item", "Skill Checks"],
+  ["weapons", "Item", "Weapons"], ["armor", "Item", "Armor"], ["accessories", "Item", "Accessories"], ["items", "Item", "Items"], ["spells", "Item", "Spells"], ["monsters", "Actor", "Monsters"], ["characters", "Actor", "Characters"], ["npcs", "Actor", "NPCs"],
   ["tables", "RollTable", "Tables"], ["rules", "JournalEntry", "Rules and Scenarios"], ["other", "Item", "Other Items"],
 ];
 
 /** The compendium for a Foundry document that was imported as it is, by its type. */
-export const RAW_KINDS = { weapon: "weapons", armor: "armor", accessory: "accessories", item: "items", resource: "items", spell: "spells", skill: "classes", raceability: "raceabilities", language: "languages", combatability: "feats", check: "checks", enhancearts: "techniques", monster: "monsters", character: "characters", npc: "characters" };
+export const RAW_KINDS = { weapon: "weapons", armor: "armor", accessory: "accessories", item: "items", resource: "items", spell: "spells", skill: "classes", raceability: "raceabilities", language: "languages", combatability: "feats", check: "checks", enhancearts: "techniques", magicalsong: "songs", ridingtrick: "stunts", alchemytech: "evocations", phasearea: "aspects", tactics: "stratagems", essenceweave: "weavings", infusion: "infusions", monster: "monsters", character: "characters", npc: "npcs" };
 
 /** Compendiums the system's character wizard looks for by name, and the entry kinds each one lists. */
-export const WIZARD_PACKS = [["classes", "Classes", ["class"]], ["races", "Races", ["raceability", "language"]], ["feats", "Combat Feats", ["feat"]], ["checks", "Skill Checks", ["check"]], ["techniques", "Techniques", ["technique"]]];
+export const WIZARD_PACKS = [["classes", "Classes", ["class"]], ["races", "Races", ["raceability", "language"]], ["feats", "Combat Feats", ["feat"]], ["checks", "Skill Checks", ["check"]], ["techniques", "Techniques", ["technique"]], ["stunts", "Mounted Stunts", ["stunt"]]];
+
+/** Class abilities other than spells and techniques: the system's item type, its compendium, and the class that uses them. */
+export const ARTS = {
+  song: { type: "magicalsong", pack: "songs", label: "Spellsong", cls: "Bard" }, finale: { type: "magicalsong", pack: "songs", label: "Finale", cls: "Bard" }, stunt: { type: "ridingtrick", pack: "stunts", label: "Mounted stunt", cls: "Rider" },
+  evocation: { type: "alchemytech", pack: "evocations", label: "Evocation", cls: "Alchemist" }, aspect: { type: "phasearea", pack: "aspects", label: "Aspect", cls: "Geomancer" }, tactic: { type: "tactics", pack: "stratagems", label: "Stratagem", cls: "Tactician" },
+  essence: { type: "essenceweave", pack: "weavings", label: "Essence weaving", cls: "Dark Hunter" }, infusion: { type: "infusion", pack: "infusions", label: "Infusion", cls: "Heritor" },
+};
 
 /** Class names the system's automation knows, with the experience table and class family of each. */
 const C = (name, exp, type, ...alias) => ({ name, exp, type, alias });
@@ -47,7 +57,7 @@ export const classInfo = (name) => { const k = key(name); return CLASSES.find((c
 
 export const SCHOOLS = [
   ["priest", /divine|priest|holy/, "Divine"], ["sorcerer", /sorcer|truespeech/, "Truespeech"], ["conjurer", /conjur|spiritualism/, "Spiritualism"], ["wizard", /wizard|deep magic/, "Wizardry"],
-  ["magitech", /magitech|artificer/, "Magitech"], ["fairy", /fairy/, "Fairy Magic"], ["druid", /druid|nature|forest/, "Druidic"], ["daemon", /daemon|demon/, "Demonology"], ["abyssal", /abyss/, "Abyssal"], ["bibliomancer", /biblio/, "Bibliomancy"],
+  ["magitech", /magitech|artificer/, "Magitech"], ["fairy", /fairy/, "Fairy Magic"], ["druid", /druid|nature|forest/, "Druidic"], ["daemon", /daemon|demon|summoning arts/, "Demonology"], ["abyssal", /abyss/, "Abyssal"], ["bibliomancer", /biblio/, "Bibliomancy"],
 ];
 export const schoolOf = (t) => SCHOOLS.find(([, re]) => re.test(key(t)))?.[0] ?? "";
 export const schoolLabel = (id) => SCHOOLS.find(([k]) => k === id)?.[2] ?? "Other";

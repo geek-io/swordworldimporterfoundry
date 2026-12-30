@@ -1,6 +1,6 @@
 # Sword World Importer for Foundry VTT
 
-A Foundry VTT v14 module for the [Sword World 2.5](https://github.com/IIP0CTOy/sw25-ru) system (`sw25-ru`). It is a compendium **importer**, **builder** and **browser**: give it your own PDFs, JSON, spreadsheets or text, and it sorts what it finds into compendium folders, ready for making characters and monsters and for play.
+A Foundry VTT v14 module for the [Sword World 2.5](https://github.com/IIP0CTOy/sw25-ru) system (`sw25-ru`). It is a compendium **importer**, **builder** and **browser**: give it your own PDFs, pictures, JSON, spreadsheets or text, and it sorts what it finds into compendium folders, ready for making characters and monsters and for play.
 
 **No book text or book art is included.** You import from files you own, and everything stays in your world.
 
@@ -22,7 +22,7 @@ Then enable **Sword World Importer** in *Manage Modules* of a world that uses th
 **Importing a book** (GM):
 
 1. Open the *Compendium* tab and press **Import**.
-2. Drop your files, for example the *Sword World Primer 2026 V2* PDF, and press **Read files**. PDF, JSON, CSV, Excel, Word, HTML, Markdown and plain text all work, and you can paste text.
+2. Drop your files, for example the *Sword World Primer 2026 V2* PDF, and press **Read files**. PDF, pictures, JSON, CSV, Excel, Word, HTML, Markdown and plain text all work, whole folders can be dropped, and you can paste text.
 3. Look through the list. Untick what you do not want, and use the quill to check or correct an entry.
 4. Press **Import**. The entries go to the book's own folder in the *Compendium* tab.
 
@@ -45,14 +45,16 @@ The name of the book is the one in the *Book* box in step 3, so you can change i
 
 Importing the same book again replaces its entries but keeps their links. Turn that off in step 3 to leave existing entries alone. If an older version read something wrongly, the last step lists what is left of it and offers to delete it. Nothing is deleted until you press the button.
 
+**Pictures.** With *Read text in pictures (OCR)* ticked, the importer also reads what is only a picture: scanned pages, filled-in character sheets, monster cards and item cards. Everything read this way is marked, so check its numbers against the book. A picture named like something you have imported, such as *Goblin.png*, becomes its portrait and token. Import the book first, then the pictures. Maps, handouts and all other pictures become pages of a journal, sorted by folder. OCR runs on your own computer and nothing is sent anywhere. It takes about a second for each picture, and *Stop reading pictures* goes on without the rest.
+
 **Making characters and monsters.** *Create character* in the browser opens the system's own wizard, which picks up the imported classes, ancestry abilities, feats and checks. **Build a monster** opens a form for a monster of your own. Drop a monster on it to start from that one, or drop spells, feats and items to add them as skills and loot.
 
 **Browsing.** Press **Browse Sword World** in the *Compendium* tab to search by name, book, type and level. Drag entries onto sheets or the map, give items to a character, or copy anything into the world. Players can browse too, but the monster, table and rules compendiums start hidden from them. You can change that in each compendium's ownership settings.
 
 **Good to know**
 
-- Scanned PDFs without readable text need text recognition (OCR) first.
-- Core Rulebook I prints spell levels and the ready-made character sheets only as pictures. The module knows them for that book. In another book of the same layout, spells it does not know are imported as level 1 with a warning.
+- OCR mistakes a digit or a letter now and then. The importer compares each score with its printed bonus and points out what does not fit.
+- Core Rulebook I prints spell levels and the ready-made character sheets only as pictures. The module knows them for that book. It also knows the spell levels of the other rulebooks and supplements. Spells it does not know are imported as level 1 with a warning.
 - Epic Treasury prints each mount with one line per level. Every line becomes a creature of its own, for example *War Horse (Level 5)*. A weapon with several grips is one entry for each grip.
 - In Monstrous Lore, the values of *Revenant*, *High Revenant* and *Magireplica* that depend on another creature (printed as ※) are 0 with a warning. Fill them in for the creature you make.
 - The Primer does not print spell levels, so its spells are imported as level 1.
@@ -61,7 +63,22 @@ Importing the same book again replaces its entries but keeps their links. Turn t
 
 **More:** [JSON and table formats](docs/json-format.md) · [Testing](docs/testing.md) · [Icon credits](ICON-CREDITS.md)
 
-**Licences.** The module's code is under the [MIT License](LICENSE). Icons are from [RPG-Awesome](licenses/RPG-Awesome-BSD-2-Clause.txt) by Daniela Howe and Ivan Montiel (BSD 2-Clause "Simplified" License) and [game-icons.net](licenses/Game-icons-CC-BY-3.0.txt) (CC BY 3.0), see [Icon credits](ICON-CREDITS.md). PDFs are read with [PDF.js](vendor/pdfjs/LICENSE) (Apache License 2.0). This is an unofficial fan project. *Sword World* belongs to its respective owners.
+**Licences.** The module's code is under the [MIT License](LICENSE). Icons are from [RPG-Awesome](licenses/RPG-Awesome-BSD-2-Clause.txt) by Daniela Howe and Ivan Montiel (BSD 2-Clause "Simplified" License) and [game-icons.net](licenses/Game-icons-CC-BY-3.0.txt) (CC BY 3.0), see [Icon credits](ICON-CREDITS.md). PDFs are read with [PDF.js](vendor/pdfjs/LICENSE) (Apache License 2.0), and pictures with [Tesseract.js](vendor/tesseract/LICENSE.md) and [Tesseract](vendor/tesseract/LICENSE-core) (Apache License 2.0). This is an unofficial fan project. *Sword World* belongs to its respective owners.
+
+# v 0.2.3
+
+**The whole library: rulebooks, supplements, campaigns, replays and novels, and pictures with OCR.**
+
+- **94 books.** The importer was taught the layouts of the Core Rulebooks II and III, Magus Arts, Battle Mastery, Barbarous Rage, Arcane Relic, Abyss Breaker, Outlaw Profile Book, the natural histories, the town and world books, Tales of the Dragon's Remains Blade, the campaigns, scenarios, replays and novels. Together they give about 8,400 entries, among them 1,400 monsters, 1,300 spells, 490 feats and 3,000 weapons, armor and items.
+- **Class abilities.** Spellsongs and finales, mounted stunts, evocations, aspects, stratagems, essence weavings, infusions and the secrets of the schools are items of the system's own types.
+- **NPCs.** About 300 people with a description or a Fellow table are non-player characters, and printed characters are player characters.
+- **Ancestries.** The playable races of Barbarous Rage, Arcane Relic, Outlaw Profile Book and Tales of the Dragon's Remains Blade have their abilities, languages and background tables.
+- **Mounts and golems** of Core Rulebooks II and III, mounts with one creature for each level.
+- **Adventures.** Scenarios, campaigns, replays and novels are journals with their chapters and pictures, and the creatures in them are monsters.
+- **OCR.** Character sheets, monster cards, item cards and scanned pages that are only pictures are read on your own computer. All 14 sample characters of Core Rulebook III come in this way.
+- **Picture files and folders.** Drop PNG, JPG, WebP, GIF or BMP files, or a whole folder. Tokens and portraits go to the entry with the same name, maps and handouts to a journal.
+- **Languages.** Races that speak some languages and only read others get exactly that.
+- **Installing from GitHub.** The first zip of the v 0.2.2 release stopped with `FILE_ENDED` on every server, because Foundry cannot open a zip that ends in a long comment. The release zips no longer have one.
 
 # v 0.2.2
 

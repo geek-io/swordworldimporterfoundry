@@ -12,6 +12,8 @@ const STYLE = /^F(?:ight)?\.? Style\b/;
 const LABELS = "Intelligence|Int|Perception|Perc|Disposition|Disp|Soulscars|Souls\\.?|Language|Lang|Habitat|Hab|Rep/Weak|Weak Point|W\\. ?P\\.|Initiative|Movement Speed|Fortitude|Willpower";
 const LONG = { Int: "Intelligence", Perc: "Perception", Disp: "Disposition", "Souls.": "Soulscars", Souls: "Soulscars", Lang: "Language", Hab: "Habitat", "W.P.": "Weak Point", "W. P.": "Weak Point" };
 const SHORT = { "Acc.": "Accuracy", "Dam.": "Damage" };
+/** Chapters of a monster book. */
+const CHAPTER = /^(?:Barbarous|Animals?|Plants?|Undead|Constructs?|Magitech|Mythical Beasts?|Daemons?|Humanoids?|Fair(?:y|ies))$/;
 /** A picture's caption or its artist. */
 const CAPTION = /^(?:Illustration by\b|\(see p\. ?\d+\)$)/;
 
@@ -91,7 +93,7 @@ function attacks(boxes, y) {
 /** Read the stat blocks. `used` receives the text items that became part of one. */
 export function bestiary(pages, isHeading, used, misprints = {}) {
   const count = pages.reduce((n, p) => n + (p.items.some((i) => /^F Style\b/.test(clean(i.t))) ? 1 : 0), 0);
-  if (count < 3) return [];
+  if (!count) return [];
   const H = isHeading, { items, cells } = strip(pages, H), out = [];
   items.sort((a, b) => a.y - b.y || a.x - b.x);
   const lines = linesOf(items), at = (y) => { let a = 0, b = lines.length; while (a < b) { const m = (a + b) >> 1; if (lines[m].y < y) a = m + 1; else b = m; } return a; };
@@ -104,7 +106,7 @@ export function bestiary(pages, isHeading, used, misprints = {}) {
       const nums = []; let end = -99;
       for (const i of digits) { if (i.x - end < 4 && nums.length) nums[nums.length - 1] += i.t.trim(); else nums.push(i.t.trim()); end = i.x + i.w; }
       marks.push({ n, y: r.y, level: nums.at(-1), name: misprints[linesOf(name)[0].text] ?? linesOf(name)[0].text, ref: clean(linesOf(r.items.filter((i) => !H(i) && !digits.includes(i) && i.x > name[0].x))[0]?.text ?? ""), items: r.items, page: r.items[0].page });
-    } else if (name.length && r.items.some((i) => H(i) && i.s >= 15)) marks.push({ n, y: r.y, section: clean(linesOf(name)[0].text) });
+    } else if (name.length && (r.items.some((i) => H(i) && i.s >= 15) || CHAPTER.test(clean(linesOf(name)[0].text)))) marks.push({ n, y: r.y, section: clean(linesOf(name)[0].text) });
   });
   let group = "", common = { fields: {}, skills: [] };
   const lead = (from, to) => {   // what a chapter says about all of its creatures

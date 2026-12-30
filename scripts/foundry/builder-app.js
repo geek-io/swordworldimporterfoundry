@@ -1,6 +1,6 @@
 /** Builder window: a form for one entry, saved to a compendium, to the world, or back to the importer. */
 import { MODULE_ID, path, t } from "../constants.js";
-import { KINDS } from "../core/kinds.js";
+import { ARTS, KINDS } from "../core/kinds.js";
 import { BUILDABLE, addRow, blankEntry, formFields, readForm } from "../core/schema.js";
 import { MONSTER_CLASSES } from "../core/kinds.js";
 import { POWER_ROWS, ratingOf } from "../core/power.js";
@@ -21,12 +21,15 @@ export function entryFromDocument(doc) {
     case "accessory": return { ...blankEntry("accessory"), ...base, part: s.accpart, price: s.price };
     case "item": return { ...blankEntry("gear"), ...base, ...roll, itemType: s.type, price: s.price, restores: s.usepower ? (s.pwmrbt ? "mp" : "hp") : "" };
     case "spell": return { ...blankEntry("spell"), ...base, ...roll, school: s.type, level: parseInt(s.level) || 1, mp: s.basempcost, target: s.target, range: String(s.rangeshape ?? "").split("/")[0], format: String(s.rangeshape ?? "").split("/")[1] ?? "", duration: s.time, heals: !!s.pwhrbt };
-    case "combatability": return { ...blankEntry("feat"), ...base, prereq: s.cond, use: s.use, applies: s.app, risk: s.risk, learned: s.condtype === "learn" };
+    case "combatability": return { ...blankEntry("feat"), ...base, prereq: s.cond, use: s.use, applies: s.app, risk: s.risk, learned: s.condtype === "learn", secret: !!s.secret, reputation: s.honercost ?? 0 };
     case "raceability": return { ...blankEntry("raceability"), ...base, race: doc.folder?.name ?? "" };
     case "language": return { ...blankEntry("language"), ...base, race: doc.folder?.name ?? "", talk: !!s.conversation, read: !!s.reading };
     case "skill": return { ...blankEntry("class"), ...base, expTable: s.exptable, classType: s.skilltype };
     case "check": return { ...blankEntry("check"), ...base, ability: s.checkabi, classes: s.checkskill && s.checkskill !== "adv" ? String(s.checkskill).split(/\s+or\s+/) : [], group: "" };
     case "enhancearts": return { ...blankEntry("technique"), ...base, level: parseInt(s.level) || 1, mp: s.basempcost, duration: s.time };
+    case "magicalsong": case "ridingtrick": case "alchemytech": case "phasearea": case "tactics": case "essenceweave": case "infusion":
+      return { ...blankEntry("art"), ...base, ...roll, artType: s.type === "final" ? "finale" : Object.keys(ARTS).find((k) => ARTS[k].type === doc.type), level: parseInt(s.level) || 1, needs: s.premise ?? "", target: s.target ?? "", range: s.rangeshape ?? "", minor: !!s.aux, prep: !!s.prep, major: !!s.main, declared: !!s.decla, race: doc.type === "infusion" ? s.race ?? "" : "", mounts: s.support ?? "", part: s.rtpart ?? s.itpart ?? "", rank: s.rank ?? "" };
+    case "npc": return { ...blankEntry("npc"), ...base, race: s.race ?? "", gender: s.attributes?.gender ?? "", age: s.attributes?.age ?? "", level: parseInt(s.attributes?.advlevel?.value) || 0, hp: s.hp?.max ?? 0, mp: s.mp?.max ?? 0 };
     case "monster": {
       const abil = [...doc.items].filter((i) => i.type === "monsterability"), dice = abil.filter((i) => i.system.label3 || i.system.usedice3), sec = doc.flags?.sw25?.sections;
       const parts = sec?.length ? sec.map((p) => ({ name: p.name, hit: p.hit, damage: parseInt(String(p.dmg).replace(/^\s*2d6?/i, "")) || 0, dodge: p.dodge, defense: p.pp, hp: p.hp?.max, mp: p.mp?.max }))

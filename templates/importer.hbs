@@ -22,11 +22,13 @@
       <select name="hint"><option value="">{{localize "SWI.Importer.Detect"}}</option>{{#each kinds}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select>
       <p class="hint">{{localize "SWI.Importer.HintHint"}}</p></div>
     <label class="swi-check"><input type="checkbox" name="art"{{#if opt.art}} checked{{/if}}> {{localize "SWI.Importer.Art"}}</label>
+    <label class="swi-check"><input type="checkbox" name="ocr"{{#if opt.ocr}} checked{{/if}}> {{localize "SWI.Importer.Ocr"}}</label>
+    <p class="hint">{{localize "SWI.Importer.OcrHint"}}</p>
   </div>
   <footer class="swi-footer"><button type="button" data-action="read" class="swi-primary"><i class="ra ra-telescope" inert></i> <span>{{localize "SWI.Importer.Read"}}</span></button></footer>
 {{/if}}
 {{#if isBusy}}
-  <div class="swi-progress" role="status"><i class="ra ra-hourglass" inert></i><p class="swi-progress-label">{{localize "SWI.Importer.Working"}}</p><progress></progress></div>
+  <div class="swi-progress" role="status"><i class="ra ra-hourglass" inert></i><p class="swi-progress-label">{{localize "SWI.Importer.Working"}}</p><progress></progress><button type="button" data-action="stopOcr" hidden>{{localize "SWI.Importer.StopOcr"}}</button></div>
 {{/if}}
 {{#if isReview}}
   <header class="swi-tools">
@@ -73,6 +75,7 @@
     <i class="ra ra-crossed-swords" inert></i>
     <h2>{{localize "SWI.Importer.Done"}}</h2>
     <p>{{localize "SWI.Importer.Report" created=report.created updated=report.updated skipped=report.skipped}}</p>
+    {{#if report.pictures}}<p>{{localize "SWI.Importer.PicturesGiven" n=report.pictures}}</p>{{/if}}
     {{#if report.world}}<p>{{localize "SWI.Browser.Copied" n=report.world}}</p>{{/if}}
     {{#if report.failedAny}}<div class="swi-warning"><strong>{{localize "SWI.Importer.Failed"}}</strong><ul>{{#each report.failed}}<li>{{name}}: {{reason}}</li>{{/each}}</ul></div>{{/if}}
     {{#if report.removed}}<p>{{localize "SWI.Importer.OldRemoved" n=report.removed}}</p>{{/if}}

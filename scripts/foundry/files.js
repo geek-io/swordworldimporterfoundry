@@ -2,12 +2,14 @@
 import { parsePages, parseText, mergeEntries } from "../core/parse-document.js";
 import { parseJson, entryFromRecord, kindOf } from "../core/parse-data.js";
 import { htmlToText, readCsv, readDocx, readXlsx, rowsToRecords } from "../core/readers.js";
-import { clean } from "../core/util.js";
-import { extractArt, readPdfText } from "./pdf-reader.js";
+import { formEntries, goodWords, nameSheets, pageFromLines } from "../core/ocr-entries.js";
+import { addPictureText } from "../core/pictures.js";
+import { clean, key } from "../core/util.js";
+import { extractArt, readPdfText, readPictures } from "./pdf-reader.js";
 import { fromSystemMonster } from "./system-api.js";
 
-export const ACCEPT = ".pdf,.json,.csv,.tsv,.xlsx,.docx,.html,.htm,.md,.txt";
-const baseName = (n) => clean(String(n).replace(/\.[a-z0-9]+$/i, "").replace(/[_]+/g, " ").replace(/\b(sharable|shareable|final|copy|\(\d+\))/gi, "")) || "Imported";
+export const ACCEPT = ".pdf,.json,.csv,.tsv,.xlsx,.docx,.html,.htm,.md,.txt,.png,.jpg,.jpeg,.webp,.gif,.bmp";
+export const baseName = (n) => clean(String(n).replace(/\.[a-z0-9]+$/i, "").replace(/[_]+/g, " ").replace(/\b(sharable|shareable|final|copy|\(\d+\))/gi, "")) || "Imported";
 
 const fromRows = (rows, hint) => rowsToRecords(rows).map((r) => entryFromRecord(r, hint)).filter(Boolean);
 
@@ -26,13 +28,17 @@ async function fromJson(text, name, hint) {
   return { name: source || name, entries, notes };
 }
 
-export async function readFile(file, { hint = "", art = true, progress = () => {} } = {}) {
+export async function readFile(file, { hint = "", art = true, ocr = null, stop = () => false, progress = () => {} } = {}) {
   const ext = file.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? "", name = baseName(file.name), guess = hint || kindOf(name);
   let book;
   if (ext === "pdf") {
     const pages = await readPdfText(file, (n, all) => progress("read", n, all));
-    const { entries, textPages } = parsePages(pages);
-    book = { name, whole: true, entries, notes: textPages === 0 ? ["scan"] : textPages < pages.length * 0.5 ? ["partscan"] : [], art: new Map() };
+    const reads = ocr && pages.some((p) => p.pics.length) ? await readPictures(file, pages, await ocr(), { stop, progress: (n, all) => progress("ocr", n, all) }) : [];
+    const scan = pages.filter((p) => p.items.length > 8).length < pages.length * 0.3;
+    if (scan) for (const r of reads) if (r.bare && !r.forms.length && goodWords(r.lines) > 5) pages[r.num - 1] = { ...pages[r.num - 1], items: pageFromLines(r.num, r.width, r.height, r.lines).items };
+    const { entries: read, textPages } = parsePages(pages), sheets = formEntries(nameSheets(reads, pages)), known = new Set(sheets.map((e) => `${e.kind}|${key(e.name)}`));
+    const entries = [...addPictureText(read, scan ? [] : reads).filter((e) => !known.has(`${e.kind}|${key(e.name)}`)), ...sheets];
+    book = { name, whole: true, entries, notes: [...(textPages === 0 && !entries.length ? ["scan"] : textPages < pages.length * 0.5 && !ocr ? ["partscan"] : []), ...(stop() ? ["stopped"] : [])], art: new Map() };
     book.art = await extractArt(file, entries, { art, progress: (n, all) => progress("art", n, all) });
   } else if (ext === "json") book = await fromJson(await file.text(), name, guess);
   else if (ext === "csv" || ext === "tsv") book = { name, entries: fromRows(readCsv(await file.text()), guess), notes: [] };

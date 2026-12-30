@@ -9,7 +9,9 @@ import { modFixed, monsterClass, weaponCategory } from "./parse-sheets.js";
 import { ratingOf } from "./power.js";
 import { SAMPLES, SPELL_LEVELS, PICTURES, MISPRINTS } from "./rulebook-data.js";
 import { captions, columns, itemBoxes, spellBoxes, mounts, pairTables, withBookmarks } from "./parse-supplement.js";
+import { artHeading, arts } from "./parse-arts.js";
 import { actionCharts, bestiary } from "./parse-bestiary.js";
+import { ancestry, cardLists, languagesIn } from "./parse-lists.js";
 import { clean, int, joinLines, key } from "./util.js";
 
 const num = (t) => int(clean(t).replace(/±/, ""));
@@ -56,7 +58,48 @@ function headingFont(pages) {
   const add = (m, i) => m.set(fontFamily(i.f), (m.get(fontFamily(i.f)) ?? 0) + i.t.length);
   for (const p of pages) for (const i of p.items) { add(all, i); if (i.s >= 13.5) add(big, i); }
   const top = (m) => [...m].sort((a, b) => b[1] - a[1])[0]?.[0];
-  return top(big) !== top(all) ? top(big) ?? null : null;
+  if (top(big) !== top(all)) return top(big) ?? null;
+  // a novel sets its chapter titles in the body font, but its stat blocks look like those of the rulebooks
+  return ["MADEMellowPERSONAL", "MinionPro"].find((f) => all.has(f)) ?? null;
+}
+
+/** Pages with small capitals put back together: "T" followed by a smaller "WIN" is the word "Twin". */
+function withoutSmallCaps(pages, H) {
+  return pages.map((p) => {
+    const next = new Map(), gone = new Set(), caps = p.items.filter((i) => H(i) && /\p{Lu}/u.test(i.t) && i.t === i.t.toUpperCase());
+    for (const i of caps) {
+      const o = caps.find((q) => q !== i && Math.abs(q.y - i.y) < 1 && q.x > i.x && Math.abs(q.x - i.x - i.w) < 1.6 && q.s < i.s * 0.87 && q.s > i.s * 0.65 && /^\p{L}[\p{L}' -]*/u.test(q.t));
+      if (o && !gone.has(o)) { gone.add(o); next.set(i, { ...i, t: i.t + o.t.toLowerCase(), w: o.x + o.w - i.x }); }
+    }
+    return gone.size ? { ...p, items: p.items.filter((i) => !gone.has(i)).map((i) => next.get(i) ?? i) } : p;
+  });
+}
+
+/** Kinds of creatures that only the Ryugai islands have, and what the system files them under. */
+const ISLES = { oni: "Barbarous", ayakashi: "Mythical Beasts", shiryō: "Undead", shiryo: "Undead", tsukumogami: "Constructs" };
+
+/** What the bookmarks say about a place in the book: (page, item) -> { level, school, god } of the spells there. */
+function spellMarks(pages) {
+  // a chapter heading goes over both columns: what stands below it comes after all that stands above it
+  const place = (p, x, y) => [p.num, (p.marks ?? []).filter((m) => m.level < 3 && m.y <= y).length, x >= p.width / 2 - 10 && p.width > 500 ? 1 : 0, y], less = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3], out = [];
+  let level = null, school = null, special = null, god = null, art = null;
+  const all = pages.flatMap((p) => (p.marks ?? []).map((m) => ({ ...m, at: place(p, m.x, m.y) }))).sort((a, b) => less(a.at, b.at));
+  for (const m of all) {
+    const magic = /\b(?:magic|spells?|magitech|summoning arts|cantrips?)\b/i.test(m.text), n = magic && m.text.match(/^(\d+)(?:st|nd|rd|th) Level\b/i);
+    if (level && m.level <= level.depth) level = null;
+    if (school && m.level <= school.depth) school = null;
+    if (special && m.level <= special.depth) special = null;
+    if (god && m.level <= god.depth) god = null;
+    if (art && m.level <= art.depth) art = null;
+    const ability = artHeading(m.text);
+    if (ability) art = { v: ability, depth: m.level };
+    if (n) level = { v: Number(n[1]), depth: m.level };
+    const named = m.text.match(/specialized divine (?:spells|magic) of (?:the )?(.+)$/i);
+    if (magic && schoolOf(m.text)) { school = { v: schoolOf(m.text), depth: m.level }; if (named && !/^gods\b/i.test(named[1])) god = { v: godOf(named[1]), depth: m.level }; else if (/specialized/i.test(m.text)) special = { depth: m.level }; }
+    else if (special) god = { v: godOf(m.text.replace(/\(.*$/, "")), depth: m.level };
+    out.push({ at: m.at, level: level?.v ?? 0, school: school?.v ?? "", god: god?.v ?? "", art: art?.v ?? null });
+  }
+  return (page, i) => { const here = place(page, i.x, i.y + 6); let hit = {}; for (const m of out) { if (less(m.at, here) > 0) break; hit = m; } return hit; };
 }
 
 /** Whether pages use this layout. */
@@ -64,7 +107,9 @@ export function isRulebook(pages) {
   let n = 0;
   for (const p of pages) {
     const t = new Set(p.items.map((i) => clean(i.t).replace(/\.$/, "")));
-    if ((t.has("Sum") && (t.has("Eff") || t.has("Effect"))) || (t.has("Popularity") && t.has("Effect")) || [...t].some((x) => /^(?:Fight\.|F) Style/.test(x))) n++;
+    // a story with a single stat block still has a stat block
+    if (t.has("Unique Skills") && [...t].some((x) => /^(?:Fight\.|F) Style/.test(x))) n += 2;
+    else if ((t.has("Sum") && (t.has("Eff") || t.has("Effect"))) || (t.has("Popularity") && t.has("Effect")) || [...t].some((x) => /^(?:Fight\.|F) Style/.test(x))) n++;
   }
   return n >= 2 && !!headingFont(pages);
 }
@@ -114,8 +159,13 @@ function powerIn(items) {
 const GODS = /specialized divine spells of (.+)$/i;
 const godOf = (t) => clean(t).replace(/^the /i, "").replace(/^divine ancestor /i, "").split(",")[0].trim();
 
+/** The school a spell belongs to by its name, when nothing on the page says it. */
+export const schoolByName = (name) => Object.keys(LEVEL_OF).find((s) => LEVEL_OF[s].has(key(name))) ?? "";
+/** "Snowman (20)": the reputation a school asks for its secret spell. */
+export const reputationIn = (name) => { const m = name.match(/^(.*\S)\s*\((\d+)\)$/); return { name: m?.[1] ?? name, needs: m ? `Required reputation: ${m[2]}.` : "" }; };
 /** The printed level of a spell, or 0. Levels are pictures in these books. */
-const spellLevel = (school, name) => (SPELL_LEVELS[school]?.findIndex((l) => l.includes(name)) ?? -1) + 1;
+const LEVEL_OF = Object.fromEntries(Object.entries(SPELL_LEVELS).map(([k, v]) => [k, new Map(v.flatMap((l, n) => l.map((x) => [key(x), n + 1])))]));
+const spellLevel = (school, name) => { const k = key(name.replace(/[†‡]/g, "")); return LEVEL_OF[school]?.get(k) ?? Object.values(LEVEL_OF).map((m) => m.get(k)).find(Boolean) ?? 0; };
 
 function spells(page, items, H, state, used) {
   const out = [], heads = items.filter((i) => H(i) && i.t.trim() === "Cost" && i.s < 10.5).sort(byPos);
@@ -133,7 +183,7 @@ function spells(page, items, H, state, used) {
     if (!rows.Tar || !rows.Eff) return;
     const lead = headRow.filter((i) => i.x < c.x && !nameItems.includes(i)).sort(byPos);
     const marks = lead.map((i) => i.t).join(" ") + nameItems.map((i) => i.t).join("");
-    const name = join(nameItems).replace(/[⏩△]\s*/gu, "").trim();
+    const { name, needs } = reputationIn(join(nameItems).replace(/[⏩△]\s*/gu, "").trim());
     const mp = flat(headRow.filter((i) => i.x > c.x && !H(i)));
     const t = innerLabels(rows.Tar.items, H, ["Range/Area", "Duration", "Resistance"]);
     const s = innerLabels(rows.Sum?.items ?? [], H, ["Type"]);
@@ -142,15 +192,17 @@ function spells(page, items, H, state, used) {
     const effect = paras(rows.Eff.items.filter((i) => !H(i) && !pow?.used.has(i)), margin);
     const sphere = clean(lead.map((i) => i.t).join(" ")).match(/magisphere\s*:\s*(.+)$/i)?.[1];
     const area = t["Range/Area"] ?? "", cut = area.lastIndexOf("/");
-    const level = SPELL_LEVELS[state.school]?.findIndex((l) => l.includes(name)) ?? -1;
+    const said = state.said(page, nameItems[0]);
+    if (said.school) { state.school = said.school; state.god = said.god; }
+    const level = said.level || spellLevel(state.school, name), school = state.school || schoolByName(name);
     const heals = /\b(?:heals?|restores?|recovers?)\b/i.test(effect) && !!pow && !/\bdeals? Power \d+[^.]*damage if\b/i.test(effect) || /N\/A/i.test(pow?.critText ?? "");
     const crit = /^\d+$/.test(pow?.critText ?? "") ? Number(pow.critText) : pow && num(pow.critText) < 0 ? 10 + num(pow.critText) : 10;
-    const notes = [/⏩/u.test(marks) ? "It can be cast with a Minor Action." : "", /△/u.test(marks) ? "It can be used during Combat Preparation." : "", state.god && state.school === "priest" ? `Specialized divine spell of ${state.god}.` : "", sphere ? `Magisphere: ${sphere}.` : ""].filter(Boolean).join(" ");
+    const notes = [/⏩/u.test(marks) ? "It can be cast with a Minor Action." : "", /△/u.test(marks) ? "It can be used during Combat Preparation." : "", state.god && state.school === "priest" ? `Specialized divine spell of ${state.god}.` : "", sphere ? `Magisphere: ${sphere}.` : "", needs].filter(Boolean).join(" ");
     out.push({
-      kind: "spell", name, page: page.num, school: state.school, level: level < 0 ? 1 : level + 1, mp: int(mp.replace(/^MP/i, "")), target: t[""], range: cut > 0 ? area.slice(0, cut).trim() : area, format: cut > 0 ? area.slice(cut + 1).replace(/^-$/, "").trim() : "",
+      kind: "spell", name, page: page.num, school, level: level || 1, mp: int(mp.replace(/^MP/i, "")), target: t[""], range: cut > 0 ? area.slice(0, cut).trim() : area, format: cut > 0 ? area.slice(cut + 1).replace(/^-$/, "").trim() : "",
       duration: t.Duration ?? "", resistance: (t.Resistance ?? "").replace(/^Neg$/i, "Negates").replace(/^Can't$/i, "Cannot be resisted"), attribute: s.Type ?? "",
       power: pow?.power ?? null, powerTable: pow?.powerTable ?? null, crit, heals, god: state.school === "priest" ? state.god : "", minor: /⏩/u.test(marks), prep: /△/u.test(marks), text: [notes, effect].filter(Boolean).join("\n"),
-      warnings: level < 0 ? ["The spell level is printed as a picture and is not known for this spell. Set it before importing."] : [],
+      warnings: !level ? ["The spell level is printed as a picture and is not known for this spell. Set it before importing."] : [],
     });
     const gone = new Set(rest);
     for (const i of block) if (!gone.has(i)) used.add(i);
@@ -315,6 +367,9 @@ function equipment(page, items, H, used, state) {
   state.table = all.sort((a, b) => a.x - b.x || a.y - b.y).at(-1) ?? null;
   for (const t of all) {
     const m = clean(t.title).match(/^(SS|[SAB])\s*-\s*Rank (.+)$/i), what = clean(m?.[2] ?? t.title), rank = m?.[1].toUpperCase() ?? "B";
+    // shopping lists for a finished character ("Magic Herb x 5", "Awake Potion, p. 155") are not price lists
+    if (t.records.some((r) => /\S x ?\d+$|, p\. \d+$|^Enhanc\./.test(clean(r.v.Name ?? "")))) continue;
+    for (const r of t.records) if (r.v.Name) r.v.Name = r.v.Name.replace(/^⍟\s*/u, "");
     const made = [];
     const part = clean(t.title).match(PARTS)?.[1] ?? clean(t.heading).match(PARTS)?.[1] ?? (/^accessory$/i.test(what) ? "Other" : undefined), mount = /^mount/i.test(what) ? what : /^mount/i.test(clean(t.heading)) ? clean(t.heading) : "", notes = footnotes(t.foot);
     const say = (v) => { const refs = refsOf(`${v.Name} ${v.Notes ?? ""}`, notes).filter((s) => !/^Details p/i.test(s)); return [bare(v.Notes ?? "").replace(/\s*\(Details p\. \d+\)\.?/i, "").replace(/\s*Details p\. \d+\.?/i, ""), ...refs].filter(Boolean).map((s) => (/[.!)]$/.test(s) ? s : `${s}.`)).join(" "); };
@@ -341,7 +396,7 @@ function equipment(page, items, H, used, state) {
 const ACT = [[/^⏩\s*△|△/u, "prep"], [/^►/u, "main"], [/^🗨/u, "decla"], [/^⏩/u, "aux"], [/^[◯○]/u, "constant"]];
 const MARK = /^(?:[►🗨⏩△◯○]\s*)+/u;
 /** Unique skills in one or two columns: a marked line is a name, the lines below it are its text. */
-function skillsOf(items, split, cells = []) {
+export function skillsOf(items, split, cells = []) {
   const out = [];
   let sect = "";
   const two = items.some((i) => Math.abs(i.x - split) < 4 && (MARK.test(i.t) || /^●/.test(i.t)));
@@ -355,7 +410,7 @@ function skillsOf(items, split, cells = []) {
       if (MARK.test(r.text)) { const kind = ACT.find(([re]) => re.test(r.text))?.[1] ?? "constant"; out.push({ name: r.text.replace(MARK, "").trim(), kind, sect, body: [] }); title = true; continue; }
       const a = out.at(-1);
       if (!a) { if (!/^none\.?$/i.test(r.text)) out.push({ name: r.text, kind: "constant", sect, body: [] }); continue; }
-      if (title && r.x - m < 3 && /(?:Magic|Power|Level|,|\/|-)$/.test(a.name)) { a.name = joinLines([a.name, r.text]); continue; }
+      if (title && r.x - m < 3 && /(?:Magic|Power|Level|,|\/|-|\+|Prerequisite:)$|\[[^\]]*$/.test(a.name) || title && /\d$/.test(a.name) && /^Level\b/.test(r.text)) { a.name = joinLines([a.name, r.text]); continue; }
       title = false;
       if (!a.body.length || r.x - m > 3) a.body.push([r.text]); else a.body.at(-1).push(r.text);
     }
@@ -363,11 +418,18 @@ function skillsOf(items, split, cells = []) {
   return out.map((a) => ({ name: a.name, kind: a.kind, text: [a.sect && !/^all sections?$/i.test(a.sect) ? `${a.sect} section only.` : "", ...a.body.map(joinLines)].filter(Boolean).join("\n") || a.name }));
 }
 
+/** The parts of a line that stand clearly apart from each other. */
+function cellsWide(line) {
+  const out = [];
+  for (const i of line.items) { const p = out.at(-1); if (p && i.x - p.x2 < 9) { p.items.push(i); p.x2 = i.x + i.w; } else out.push({ x2: i.x + i.w, items: [i] }); }
+  return out.map((c) => join(c.items));
+}
+
 function monsters(page, items, H, state, used) {
   const boxes = cellsWith(page, items), near = (a, b, d) => Math.abs(a - b) < d;
-  const out = [], heads = linesOf(items.filter((i) => H(i) && i.s >= 11.4 && i.s < 13), 3).filter((l) => /^\d+ \S/.test(l.text) && l.items[0].x < page.width * 0.2);
+  const out = [], title = (i) => H(i) || /MADEMellow/.test(i.f), heads = linesOf(items.filter((i) => title(i) && i.s >= 11.4 && i.s < 13), 3).filter((l) => /^\d+(?:\/\d+)? \S/.test(l.text) && l.items[0].x < page.width * 0.2);
   heads.forEach((l, n) => {
-    const block = items.filter((i) => i.y > l.y + 6 && i.y < (heads[n + 1]?.y ?? Infinity) - 8 && !(H(i) && i.s > 13));
+    const block = items.filter((i) => i.y > l.y + 6 && i.y < (heads[n + 1]?.y ?? Infinity) - 8 && !(title(i) && i.s > 13));
     const rows = linesOf(block, 3), warnings = [], foot = heads[n + 1]?.y ?? Infinity;
     const at = rows.findIndex((r) => /^Fight\. Style/.test(r.text));
     if (at < 0) return;
@@ -377,11 +439,15 @@ function monsters(page, items, H, state, used) {
     const parts0 = joinLines(rows.slice(0, at).map((r) => r.text)).split(new RegExp(`(${label})\\s*:`));
     for (let k = 1; k < parts0.length; k += 2) f[parts0[k]] = clean(parts0[k + 1]);
     const cols = cellsOf({ items: rows[at].items }).map((c) => ({ x: (c.x + c.x2) / 2 }));
-    const parts = [];
+    const parts = [], extra = [];
     let k = at + 1, main = "";
     for (; k < rows.length; k++) {
       const t = rows[k].text;
       if (/^Unique Skills/.test(t)) break;
+      // small-scale battles have a table of distances and one of what a monster does for its side
+      const more = t.match(/^(Spacing|Support Actions)$/);
+      if (more) { extra.push({ name: more[1], kind: "constant", rows: [] }); continue; }
+      if (extra.length) { extra.at(-1).rows.push(cellsOf({ items: rows[k].items }).map((c) => join(c.items)).join(" | ")); continue; }
       const mm = t.match(/Main Section:\s*(.+)$/);
       if (mm) { main = mm[1]; continue; }
       const m = t.match(/^(.*?)\s*(-?\d+\s*\(\d+\)|-)\s+(2d(?:\s*[+-]\s*\d+)?|-)\s+(-?\d+\s*\(\d+\)|-)\s+(\d+|-)\s+(\d+|-)\s+(\d+|-)$/);
@@ -391,15 +457,19 @@ function monsters(page, items, H, state, used) {
     if (!parts.length) warnings.push("The attack table could not be read.");
     if (main && parts.length > 1) { const w = key(main).replace(/ only$/, ""), p = parts.findIndex((x) => key(x.name).includes(w)); if (p > 0) parts.unshift(...parts.splice(p, 1)); }
     const lootAt = rows.findIndex((r, j) => j > k && /^Loot$/.test(r.text));
-    const ySkill = rows[k]?.y ?? rows[at].y, yLoot = rows[lootAt]?.y ?? Infinity;
+    // a golem has a list of enhancing items between its skills and its loot
+    const enhAt = rows.findIndex((r, j) => j > k && /^Maximum of Enhancing Items/.test(r.text)), golem = l.text.match(/^\d+\/(\d+) /);
+    const ySkill = rows[k]?.y ?? rows[at].y, yLoot = rows[enhAt]?.y ?? rows[lootAt]?.y ?? Infinity;
     const bar = boxes.find((b) => near(b.y2, ySkill, 5) && /^Unique Skills$/.test(cellText(b)));
     const sides = bar ? boxes.filter((b) => b.items.length && b.y1 > bar.y2 - 2 && b.y2 < Math.min(yLoot, foot)).sort((a, b) => Math.abs(a.y1 - b.y1) > 3 ? a.y1 - b.y1 : a.x1 - b.x1).map((b) => b.items) : [];
     const abilities = skillsOf(block.filter((i) => i.y > ySkill + 3 && i.y < yLoot - 3), L + 150, sides);
+    if (enhAt >= 0) abilities.push({ name: "Enhancing Items", kind: "constant", text: rows.slice(enhAt, lootAt < enhAt ? undefined : lootAt).map((r) => r.text).join("\n") });
+    abilities.push(...extra.filter((x) => x.rows.length).map((x) => ({ name: x.name, kind: x.kind, text: x.rows.join("\n") })));
     // loot: "2 - 7 | item | 8+ | item"; the description starts at the margin again
     const loot = [];
     let story = Infinity;
     const isDrop = (t) => /^(?:always|auto|\d{1,2}(?:[-–~]\d{1,2}|\+)?)$/i.test(t.replace(/\s/g, ""));
-    const drops = boxes.find((b) => near(b.y2, yLoot, 5) && /^Loot$/.test(cellText(b)));
+    const drops = boxes.find((b) => near(b.y2, rows[lootAt]?.y ?? Infinity, 5) && /^Loot$/.test(cellText(b)));
     if (drops) {
       const under = boxes.filter((b) => b.y1 > drops.y2 - 2 && b.y2 < foot).sort((a, b) => (Math.abs(a.y1 - b.y1) > 3 ? a.y1 - b.y1 : a.x1 - b.x1));
       let bottom = drops.y2;
@@ -420,14 +490,16 @@ function monsters(page, items, H, state, used) {
       }
     }
     const lore = block.filter((i) => i.y >= story - 1), rw = (f["Rep/Weak"] ?? "").split("/");
-    const name = l.text.replace(/^\d+\s*/, "");
+    // a story prints the kind of monster after its name
+    const typed = l.text.replace(/^\d+\s*/, "").match(/^(.+?)\s*\((Barbarous|Animal|Plant|Undead|Construct|Magitech|Mythical Beast|Daemon|Humanoid|Fairy)\)$/), heading = golem ? cellsWide({ items: items.filter((i) => near(i.y, l.y, 6)).sort((a, b) => a.x - b.x) }).map((t) => t.replace(/^\d+\s*\/\s*\d+\s*/, "")).filter(Boolean) : [], name = golem ? heading[0] : typed?.[1] ?? l.text.replace(/^\d+\s*/, "");
+    if (golem) state.monsters = "Constructs";
     const familiar = /^familiar\b/i.test(name);
     out.push({
-      kind: "monster", name, page: page.num, level: int(l.text), classType: familiar ? "MagicCreature" : monsterClass(state.monsters), intelligence: f.Intelligence ?? (familiar ? "None" : ""), perception: f.Perception ?? (familiar ? "Shared with its master" : ""), disposition: f.Disposition ?? (familiar ? "Follows orders" : ""),
+      kind: "monster", name, page: page.num, level: int(l.text), classType: familiar ? "MagicCreature" : monsterClass(typed?.[2] ?? "") !== "Other" ? monsterClass(typed[2]) : monsterClass(state.monsters), intelligence: f.Intelligence ?? (familiar ? "None" : ""), perception: f.Perception ?? (familiar ? "Shared with its master" : ""), disposition: f.Disposition ?? (familiar ? "Follows orders" : ""),
       soulscars: int(f.Soulscars), language: f.Language ?? "", habitat: f.Habitat ?? "", obscurity: int(rw[0]), vulnerability: int(rw[1]), weakness: /^none$/i.test(f["Weak Point"] ?? "") ? "" : f["Weak Point"] ?? "", initiative: int(f.Initiative), move: f["Movement Speed"] ?? "",
-      fortitude: modFixed(f.Fortitude ?? "0").mod, willpower: modFixed(f.Willpower ?? "0").mod, parts, abilities, loot: loot.filter((x) => x.text), extra: null, text: lore.length ? paras(lore, Math.min(...lore.map((i) => i.x))) : "", warnings,
+      fortitude: modFixed(f.Fortitude ?? "0").mod, willpower: modFixed(f.Willpower ?? "0").mod, parts, abilities, loot: loot.filter((x) => x.text), extra: null, text: [lore.length ? paras(lore, Math.min(...lore.map((i) => i.x))) : "", heading[1] ? `Material: ${heading.slice(1).join(" ")}.` : "", golem ? `Conjurer level needed: ${golem[1]}.` : ""].filter(Boolean).join("\n"), warnings,
     });
-    for (const i of [...l.items, ...block]) used.add(i);
+    for (const i of [...l.items, ...(golem ? items.filter((i) => near(i.y, l.y, 6)) : []), ...block]) used.add(i);
   });
   return out;
 }
@@ -449,10 +521,7 @@ function race(page, items, H) {
   const base = { race: name, page: page.num, warnings: [] };
   const list = out.map((a) => ({ kind: "raceability", name: a.name, ...base, text: a.body.map(joinLines).join("\n") }));
   const say = joinLines(rows.slice(lang, at).map((r) => r.text)).match(/^Starting Languages:\s*\S+ can (.+?)\.\s*(?:Restricted|$)/)?.[1] ?? "";
-  for (const part of say.split(/,? and can /)) {
-    const p = part.match(/^((?:(?:speak|read|write)[, ]*(?:and )?)+)\s*(.+)$/);
-    if (p) for (const n of p[2].split(/,| and /).map((x) => clean(x).replace(/^an? /, "").replace(/^Elvish$/, "Elven"))) if (n) list.push({ kind: "language", name: n, ...base, talk: /speak/.test(p[1]), read: /read/.test(p[1]), text: "" });
-  }
+  for (const l of languagesIn(say)) list.push({ kind: "language", ...l, ...base, text: "" });
   return list;
 }
 
@@ -514,6 +583,12 @@ function finishCheck(c) {
 export function diceTables(page, items, H) {
   const rows = linesOf(items), out = [], boxes = cellsWith(page, items);
   const near = (a, b) => Math.abs(a - b) < 2, twoColumns = columns(page, items).length > 1;
+  // a line of running text above a table is not its title: the heading it stands under and its column are
+  const titled = (t, x, y, label) => {
+    if (!/[.,:]$|^[\p{Ll}※]/u.test(t)) return t;
+    const under = (page.marks ?? []).filter((m) => m.y < y && (!twoColumns || (m.x < page.width / 2 - 6) === (x < page.width / 2 - 6))).at(-1)?.text;
+    return [under ? clean(under) : "", label && label.length < 45 ? clean(label) : under ? "" : `Table on page ${page.num}`].filter(Boolean).join(" – ");
+  };
   rows.forEach((r, n) => {
     const heads = cellsOf(r).map((c) => ({ x: c.x, x2: c.x2, t: join(c.items) }));
     if (!/^[12]d$/i.test(heads[0]?.t ?? "")) return;
@@ -533,7 +608,7 @@ export function diceTables(page, items, H) {
           const y = (m.y1 + m.y2) / 2, said = cols.slice(1).map((c) => ({ label: cellText(c), text: cellText(boxes.filter((b) => b.y1 < y && b.y2 > y && (b.x1 + b.x2) / 2 > c.x1 && (b.x1 + b.x2) / 2 < c.x2).sort((p, q) => q.items.length - p.items.length)[0]) })).filter((c) => c.text);
           results.push({ t, text: cols.length > 2 ? said.map((c) => (c.label ? `${c.label}: ${c.text}` : c.text)).join("; ") : said[0]?.text ?? "" });
         }
-        if (results.length > 2) { out.push({ title, y: r.y, results }); return; }
+        if (results.length > 2) { const name = titled(title, s.x, r.y, cols.length === 2 ? cellText(cols[1]) : ""); out.push({ title: name, own: name !== title, y: r.y, results }); return; }
       }
       const x1 = s.x - 14, x2 = starts[k + 1] ? starts[k + 1].x - 14 : Infinity;
       const labels = heads.filter((h) => h.x > s.x && h.x < x2);
@@ -551,12 +626,12 @@ export function diceTables(page, items, H) {
       if (marks.length < 3) return;
       const res = marks.map((q) => ({ ...q, body: [] }));
       for (const q of text) { const best = [...res].sort((a, b) => Math.abs(a.y - q.y) - Math.abs(b.y - q.y))[0]; if (Math.abs(best.y - q.y) < 13) best.body.push(q.cells.join(labels.length > 1 ? "; " : " ")); }
-      out.push({ title, y: r.y, results: res.map((q) => ({ t: q.t, text: joinLines(q.body) })) });
+      const name = titled(title, s.x, r.y, labels.length === 1 ? labels[0].t : ""); out.push({ title: name, own: name !== title, y: r.y, results: res.map((q) => ({ t: q.t, text: joinLines(q.body) })) });
     });
   });
   // two halves of one table, or one table split over columns
   const joined = [];
-  for (const t of out) { const p = joined.at(-1); if (p && p.title === t.title) p.results.push(...t.results); else joined.push(t); }
+  for (const t of out) { const p = joined.at(-1); if (p && p.title === t.title && !t.own) p.results.push(...t.results); else joined.push(t); }
   return joined.map((t) => {
     const pairs = t.results.map((r) => r.t.split(/[–-]/).map(Number)), d66 = t.results.length === 36;
     if (d66) return { kind: "table", name: t.title, page: page.num, formula: "1d6 * 10 + 1d6", results: t.results.map((r, i) => ({ range: [pairs[i][0] * 10 + pairs[i][1], pairs[i][0] * 10 + pairs[i][1]], text: r.text })), text: "", warnings: [] };
@@ -570,6 +645,7 @@ export function diceTables(page, items, H) {
 /** Ready-made characters. The sheet pages are pictures, so their values come from rulebook-data.js. */
 function samples(pages, H) {
   const out = [];
+  if (!PICTURES[pages.length]) return out;   // later books print other sheets under the same names
   for (const p of pages) {
     const it = contentOf(p);
     if (!it.length || it.length > 6 || !it.every(H)) continue;
@@ -589,22 +665,45 @@ function fromBox(b, name, price) {
   return { kind: "gear", ...base, itemType: /^potion/i.test(c) ? "potion" : "", power: null, powerTable: null, restores: "", useTime: "", special: "", subfolder: [c.replace(/\s*(?:SS|[SAB])$/, "") || "Other"], rank: undefined };
 }
 
+/** Background tables found twice are kept once, and a table named after an ancestry alone says what it is. */
+function tidyTables(out, pages) {
+  for (const e of out) if (e.kind === "table") {
+    e.name = clean(e.name.replace(/^[▼〇●■]\s*/u, "").replace(/\s*\([^)]*$/, ""));
+    if (/[.,:]$|^[\p{Ll}※]/u.test(e.name)) e.name = `${clean(pages.filter((p) => p.num <= e.page && p.num > e.page - 3).flatMap((p) => p.marks ?? []).at(-1)?.text ?? "Table")} – page ${e.page}`;
+  }
+  const all = out.filter((e) => e.kind === "table"), same = (a, b) => a !== b && a.formula === b.formula && Math.abs(a.page - b.page) < 2 && key(a.results[0].text).slice(0, 40) === key(b.results[0].text).slice(0, 40) && key(a.results.at(-1).text).slice(0, 40) === key(b.results.at(-1).text).slice(0, 40);
+  const gone = new Set(), names = new Set(all.filter((e) => /Background/.test(e.name)).map((e) => key(e.name)));
+  for (const e of all.filter((t) => t.plain)) { const twin = all.find((t) => !t.plain && same(e, t)); if (twin) gone.add(/ Backgrounds?(?: \d)?$/.test(twin.name) ? e : twin); delete e.plain; }
+  for (const e of all) if (/^\p{L}+$/u.test(e.name) && /^Background: /.test(e.results[0].text) && !gone.has(e)) { const n = `${e.name} Background`; e.name = names.has(key(n)) ? `${n} 2` : n; names.add(key(e.name)); }
+  for (const e of gone) out.splice(out.indexOf(e), 1);
+  const seen = new Map();
+  for (const e of out) if (e.kind === "table") {
+    const k = key(e.name), n = seen.get(k) ?? [], text = key(e.results.map((r) => r.text).join(" "));
+    if (n.length && !n.includes(text)) e.name = `${e.name} (${n.length + 1})`;
+    seen.set(k, [...n, text]);
+  }
+}
+
 /** Parse all pages. Returns { entries, used, heading } where `used` holds the text items that became entries. */
 export function parseRulebook(printed) {
-  const font = headingFont(printed), pages = withBookmarks(withoutRunningHeads(printed), font), H = (i) => fontFamily(i.f) === font;
-  const out = [], used = new Set(), state = { school: "", god: "", monsters: "", group: "", check: null, table: null, pair: null }, info = new Map(), checks = [], boxes = [], notes = new Map();
+  const font = headingFont(printed), H = (i) => fontFamily(i.f) === font, pages = withBookmarks(withoutSmallCaps(withoutRunningHeads(printed), H), font);
+  const out = [], used = new Set(), state = { school: "", god: "", monsters: "", group: "", check: null, table: null, pair: null, said: spellMarks(printed) }, info = new Map(), checks = [], boxes = [], notes = new Map();
   let lastClass = null;
   out.push(...bestiary(pages, H, used, MISPRINTS[pages.length]));
   for (const page of pages) {
     let items = contentOf(page).filter((i) => !used.has(i));
     if (!items.length) continue;
     try {
-      const big = linesOf(items.filter((i) => H(i) && i.s >= 13), 3).map((l) => l.text);
+      const big = [...linesOf(items.filter((i) => H(i) && i.s >= 13), 3).map((l) => l.text), ...(page.marks ?? []).filter((m) => m.level < 3).map((m) => clean(m.text))];
       for (const t of big) {
         if (/magic(?: \w+)? data$|magitech data$/i.test(t) && schoolOf(t)) { state.school = schoolOf(t); state.god = ""; }
         if (/^summoning arts data$/i.test(t)) state.school = "daemon";
         if (/^fairies$/i.test(t)) state.school = "fairy";
         if (page.num > 1 && /^(Barbarous|Animals?|Plants?|Undead|Constructs?|Magitech|Mythical Beasts?|Daemons?|Humanoids?|Fair(?:y|ies))$/i.test(t)) state.monsters = t;
+        const isles = ISLES[key(t).split(" ")[0]];
+        if (isles && t.length < 32) state.monsters = isles;
+        const kinds = t.match(/^Monster Data \((.+?)\)$/i);
+        if (kinds) state.monsters = kinds[1];
       }
       // spells in two columns are read cell by cell
       const costs = items.filter((i) => H(i) && i.t.trim() === "Cost" && i.s < 10.5), half = page.width / 2, twoColumns = costs.some((i) => i.x < half) || costs.length && items.some((i) => H(i) && /^Tar\b/.test(i.t.trim()) && i.x > half - 6);
@@ -612,17 +711,23 @@ export function parseRulebook(printed) {
       else out.push(...spells(page, items, H, state, used));
       const charts = actionCharts(page, items, H, used);
       if (charts.length) { out.push(...charts); items = items.filter((i) => !used.has(i)); }
-      out.push(...feats(page, items, H, used));
+      const cards = arts(page, items, H, state.said, used);
+      if (cards.length) { out.push(...cards); items = items.filter((i) => !used.has(i)); }
+      // two columns of feats are read one after the other
+      const sides = items.some((i) => H(i) && /^(?:Prer|Gain)/.test(i.t) && i.x > half) && items.some((i) => H(i) && /^(?:Prer|Gain)/.test(i.t) && i.x < half * 0.8) ? [items.filter((i) => i.x < half - 4), items.filter((i) => i.x >= half - 4)] : [items];
+      for (const side of sides) out.push(...feats(page, side, H, used));
       details(page, items, H, used, info);
       const inBoxes = itemBoxes(page, items, H);
       for (const b of inBoxes) { boxes.push(b); for (const i of b.items) used.add(i); }
+      const lists = cardLists(page, items, used);
+      if (lists.length) { out.push(...lists); items = items.filter((i) => !used.has(i)); }
       out.push(...equipment(page, items, H, used, state));
       out.push(...monsters(page, items, H, state, used));
       const near = out.filter((e) => ["weapon", "armor"].includes(e.kind) && page.num - e.page < 2);
       if (near.length && !inBoxes.length) for (const [e, t] of captions(page, items, near, used)) notes.set(e, t);
       if (!inBoxes.length) out.push(...mounts(page, items, H, state, used));
       out.push(...pairTables(page, items, used, state));
-      out.push(...race(page, items, H));
+      out.push(...(ancestry(page, items, [pages[pages.indexOf(page) + 1]].filter(Boolean).map((p) => [p, contentOf(p)])[0]) ?? race(page, items, H)));
       // a class described over two columns, under "Druid ... Wizard-type Major Class"
       const wide = classInColumns(page, items);
       if (wide) out.push(wide);
@@ -634,8 +739,11 @@ export function parseRulebook(printed) {
       out.push(...diceTables(page, items.filter((i) => !used.has(i)), H));
     } catch (err) { console.warn(`Sword World Importer | page ${page.num}`, err); }
   }
+  for (const e of out) if (e.kind === "monster") e.name = clean(e.name).replace(/\s+\)/g, ")").replace(/\([^)]*$/, "$&)");
+  tidyTables(out, pages);
+  for (let n = out.length - 1; n >= 0; n--) if (out[n].kind === "gear" && /^Enhanc\b/.test(out[n].name)) out.splice(n, 1);
   for (const [e, t] of notes) e.text = [t, e.text].filter(Boolean).join("\n");
-  for (const c of checks) { const e = finishCheck(c); if (e.ability) out.push(e); }
+  for (const c of checks) { const e = finishCheck(c); if (e.ability && /^\p{Lu}[^.]*$/u.test(e.name) && e.name.split(" ").length < 5) out.push(e); }
   for (const e of out) if (e.kind === "class") { e.text = e.body.map(joinLines).join("\n"); delete e.body; }
   // the detailed text of magic items belongs to the short rows of the equipment tables
   for (const e of out) if (["gear", "accessory", "weapon", "armor"].includes(e.kind)) {

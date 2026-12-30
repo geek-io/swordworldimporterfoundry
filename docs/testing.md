@@ -1,8 +1,26 @@
 # Testing
 
-What has been checked for v 0.2.2, and what has not.
+What has been checked for v 0.2.3, and what has not.
 
-**Automated tests** (`node --test tests/core.test.mjs`, Node 22): CSV, Excel, Word, HTML, Markdown, loose JSON and Foundry exports, every builder form, multi-part monsters, Power Table recognition, the interface texts, a made-up book in the Core Rulebook layout, the folder order, headings from bookmarks and item boxes as in Epic Treasury, and stat blocks in two columns and action charts as in Monstrous Lore. 15 of 15 pass.
+**Automated tests** (`node --test tests/core.test.mjs`, Node 22): CSV, Excel, Word, HTML, Markdown, loose JSON and Foundry exports, every builder form, multi-part monsters, Power Table recognition, the interface texts, a made-up book in the Core Rulebook layout, the folder order, headings from bookmarks and item boxes as in Epic Treasury, stat blocks in two columns and action charts as in Monstrous Lore, gear lists with a Power Table for each weapon, starting languages, matching picture files by name, and a character sheet read from a picture. 19 of 19 pass.
+
+**The library of 94 PDFs** (v 0.2.3): every book was read without an error and gives 8,452 entries, not counting those read with OCR. The entries were looked over by kind and book, not one by one.
+
+| Kind | Entries | Kind | Entries |
+| --- | --- | --- | --- |
+| Monsters | 1,400 | Class abilities | 421 |
+| Spells | 1,347 | Non-player characters | 297 |
+| Weapons (each grip is one) | 1,159 | Roll tables | 249 |
+| Items | 1,138 | Armor and shields | 210 |
+| Journals | 894 | Ancestry abilities and languages | 203 |
+| Combat feats and techniques | 577 | Characters | 48 |
+| Accessories | 445 | Classes and checks | 64 |
+
+Core Rulebook II, Magus Arts and Barbarous Rage were also imported through the window in Chromium, with stand-ins for the Foundry client. The Primer, Core Rulebook I, Epic Treasury and Monstrous Lore still give every entry they gave in v 0.2.2.
+
+**OCR**: the 14 sample characters of Core Rulebook III, the sheets of Arcane Relic, the four sample characters of Tales of the Dragon's Remains Blade, the cards of the Starter Set and a scanned PDF. Names, classes and levels are right on nearly all of them. Single scores and names of feats or gear are misread now and then. 281 of 285 token files find their monster by name.
+
+**Known gaps**: *Classes Breakdown* could not be downloaded and was not tried. A few stat blocks in unusual layouts stay text in the journal, for example in Bellfishers and Eris.
 
 **Sword World Primer 2026 V2**, read and imported by the real module code in Chromium, with stand-ins for the Foundry client: 129 entries, 0 errors. Importing the same book again replaced all 129 and kept their ids. The browser, preview, builder, *Create in the world*, *Give to a character* and *Save as JSON* were clicked through in the same test.
 
@@ -54,10 +72,11 @@ Sword World Primer 2026 V2:
 | Weapons | 6 | Rules and scenarios | 16 |
 | Armor and shields | 5 | | |
 
-**Foundry v14.371 data rules.** All 2,530 documents of the four books, the builder forms and the wizard copies were accepted by Foundry's own document classes in strict mode, with the item and actor types of `sw25-ru` 2.4.1-ru.12.6.
+**Foundry v14.371 data rules.** All 8,452 documents of the 94 books, the ones made from pictures, and in v 0.2.2 the builder forms and the wizard copies, were accepted by Foundry's own document classes in strict mode, with the item and actor types of `sw25-ru` 2.4.1-ru.12.6.
+
+**Release zip.** Opened and unpacked with `unzipper` 0.12.5, the library and version Foundry v14.371 installs packages with. It fails with `FILE_ENDED` on a zip comment longer than 58 characters, which `git archive` writes when given a commit of this repository.
 
 **Not checked yet**
 
 - Using the module inside a running Foundry world: the windows in Foundry's own styling, the character wizard with the imported compendiums, rolls with the added Power Table rows, and automation of the imported feats and spells.
-- Books other than the Primer, Core Rulebook I, Epic Treasury and Monstrous Lore.
 - ytsheet monster exports.
