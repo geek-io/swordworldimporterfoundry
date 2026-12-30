@@ -1,13 +1,13 @@
 /**
- * The system's character wizard reads Item compendiums that are named exactly classes, races, feats, checks and
- * techniques, and there can be only one of each. This keeps those five as copies of what the books' own compendiums hold.
+ * The system's character wizard reads Item compendiums that are named exactly classes, races, feats, checks,
+ * techniques and stunts, and there can be only one of each. This keeps those six as copies of what the books' own compendiums hold.
  */
 import { MODULE_ID, t } from "../constants.js";
 import { WIZARD_PACKS } from "../core/kinds.js";
 import { key } from "../core/util.js";
 import { bookPacks, chunks, ensureFolder, sidebarFolder } from "./writer.js";
 
-const FIELDS = [`flags.${MODULE_ID}`, "_stats.modifiedTime", "system.checkabi", "system.checkskill"];
+const FIELDS = [`flags.${MODULE_ID}`, "_stats.modifiedTime", "system.checkabi", "system.checkskill", "system.secret"];
 const Item_ = () => CONFIG.Item.documentClass;
 const flagsOf = (i) => i.flags?.[MODULE_ID] ?? {};
 
@@ -24,7 +24,7 @@ async function sync() {
     // one entry per name (and race, or ability score for a check): the one changed last is used when several books have it
     const want = new Map();
     for (const p of bookPacks().filter((q) => q.documentName === "Item")) for (const i of await p.getIndex({ fields: FIELDS })) {
-      const f = flagsOf(i), kind = f.kind?.replace(/^raw-/, "").replace(/^skill$/, "class").replace(/^combatability$/, "feat").replace(/^enhancearts$/, "technique");
+      const f = flagsOf(i), kind = i.type === "ridingtrick" ? "stunt" : i.system?.secret ? "" : f.kind?.replace(/^raw-/, "").replace(/^skill$/, "class").replace(/^combatability$/, "feat").replace(/^enhancearts$/, "technique");
       if (!kinds.includes(kind)) continue;
       const race = ["raceability", "language"].includes(kind) ? p.folders.get(i.folder)?.name ?? "" : "", id = `${kind}|${key(i.name)}|${key(race)}${kind === "check" ? `${i.system?.checkabi}|${i.system?.checkskill === "adv"}` : ""}`, time = i._stats?.modifiedTime ?? 0, old = want.get(id);
       if (!old || old.time < time) want.set(id, { uuid: i.uuid, time, race });

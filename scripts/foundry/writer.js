@@ -4,7 +4,7 @@ import { PACKS } from "../core/kinds.js";
 import { buildEntry, entryKey } from "../core/build.js";
 import { iconFor } from "./icons.js";
 import { syncWizardPacks } from "./wizard-packs.js";
-import { slug } from "../core/util.js";
+import { key, slug } from "../core/util.js";
 
 const CHUNK = 40;
 export const chunks = (list, n = CHUNK) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, (i + 1) * n));
@@ -110,12 +110,26 @@ async function rememberPowerRows(entries) {
   if (changed) await game.settings.set(MODULE_ID, "powerRows", rows);
 }
 
+/** What the characters of a book carry and can do may be described in another book: its entries, by kind and name. */
+async function libraryFor(entries) {
+  const want = new Set(entries.filter((e) => e.kind === "character" && e.printed).flatMap((e) => [...e.equipment.flatMap((n) => [`weapon|${key(n)}`, `armor|${key(n)}`]), ...e.inventory.map((i) => `gear|${key(i.name)}`), ...e.feats.map((n) => `feat|${key(n)}`)])), out = new Map();
+  if (!want.size) return out;
+  for (const pack of bookPacks().filter((p) => p.documentName === "Item")) for (const i of await pack.getIndex({ fields: [`flags.${MODULE_ID}.kind`] })) {
+    // "Bastard Sword (1H)" is what a "Bastard Sword" is found by
+    const kind = i.flags?.[MODULE_ID]?.kind, k = [`${kind}|${key(i.name)}`, `${kind}|${key(i.name.replace(/\s*\([^)]*\)$/, ""))}`].find((x) => want.has(x) && !out.has(x));
+    if (!k) continue;
+    const e = (await pack.getDocument(i._id))?.getFlag(MODULE_ID, "entry");
+    if (e) out.set(k, { ...e, img: i.img });
+  }
+  return out;
+}
+
 /**
  * Write entries into the compendiums. Entries of the same book that were imported before keep their id (and with it every
  * link to them) and are replaced when `update` is on, or skipped when it is off.
  */
 export async function writeEntries(entries, { source = t("Builder.OwnSource"), artPaths, update = true, all = entries, byHand = false, progress = () => {} }) {
-  const ctx = { ...buildContext(all, source, artPaths), byHand }, report = { created: 0, updated: 0, skipped: 0, failed: [], uuids: [], packs: new Set() };
+  const ctx = { ...buildContext(all, source, artPaths), byHand, library: await libraryFor(entries) }, report = { created: 0, updated: 0, skipped: 0, failed: [], uuids: [], packs: new Set() };
   const byPack = new Map();
   for (const e of entries) {
     try {
@@ -145,6 +159,8 @@ export async function writeEntries(entries, { source = t("Builder.OwnSource"), a
         if (replace.length) {
           const ids = replace.map((d) => d._id);
           const backup = (await pack.getDocuments({ _id__in: ids })).map((d) => d.toObject());
+          // pictures that were given to an entry by name stay with it
+          for (const d of replace) { const p = backup.find((b) => b._id === d._id)?.flags?.[MODULE_ID]?.pictures; if (!p) continue; if (p.img) d.img = p.img; if (d.prototypeToken && (p.token || p.img)) d.prototypeToken = { ...d.prototypeToken, texture: { src: p.token ?? p.img } }; d.flags[MODULE_ID] = { ...d.flags[MODULE_ID], pictures: p }; }
           await cls.deleteDocuments(ids, { pack: pack.collection });
           let docs;
           try { docs = await cls.createDocuments(replace, { pack: pack.collection, keepId: true }); }

@@ -111,3 +111,6 @@
 table.swi-power { width: 100%; text-align: center; font-size: 0.9em; }
 .swi-facts { padding-left: 1.2em; }
 @media (prefers-reduced-motion: no-preference) { .swi-progress .ra { animation: swi-turn 2.4s ease-in-out infinite; } @keyframes swi-turn { 50% { transform: rotate(180deg); } } }
+.swi-pic { margin: 0.75em 0; text-align: center; }
+.swi-pic img { max-width: 100%; height: auto; border: 0; }
+.swi-progress button { margin-top: 14px; }

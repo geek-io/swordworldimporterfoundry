@@ -3,7 +3,7 @@
  * wording comes from the PDF's bookmarks), "Popularity / Summary / Effect" item boxes read cell by cell, mounts with one row
  * of values per level, dice tables with two dice, and short descriptions printed under the equipment tables.
  */
-import { cellsWith, cellText, linesOf, paras } from "./parse-rulebook.js";
+import { cellsWith, cellText, linesOf, paras, reputationIn, schoolByName, skillsOf } from "./parse-rulebook.js";
 import { fontFamily } from "./layout.js";
 import { monsterClass } from "./parse-sheets.js";
 import { clean, int, joinLines, key } from "./util.js";
@@ -85,10 +85,16 @@ export const MARKS = [[/^⏩\s*△|△/u, "prep"], [/^►/u, "main"], [/^🗨/u,
 export const MARKED = /^(?:[►🗨⏩△◯○〇]\s*)+/u;
 const signed = (t) => int(clean(t).replace(/^2d/, "").replace(/\s/g, "") || 0);
 
+/** "Flight / Prerequisite: [Unique Skill Release]" as its name and what it needs. */
+function splitName(t) {
+  const cut = t.match(/^(.*?)\s*(\/\s*(?:Rider (?:Level|Class)|Prerequisite).*|\[(?:Prerequisite|Enhance:).*)$/i), name = cut?.[1].replace(/\s*\/$/, "").trim();
+  return cut && [name || t, clean(cut[2].replace(/^\//, ""))];
+}
+
 /** Mounts: a value table with "Level" and "Appropriate Level" lines. One entry for every level that is printed. */
 export function mounts(page, items, H, state, used) {
   // the right column goes on where the left one ends, so both are read as one long column
-  const mid = page.width / 2 - 6, out = [], xs = (right) => items.filter((i) => (i.x >= mid) === right && !i.mark).map((i) => i.x);
+  const single = page.width < 500, mid = single ? Infinity : page.width / 2 - 6, out = [], xs = (right) => items.filter((i) => (i.x >= mid) === right && !i.mark).map((i) => i.x);
   if (!xs(false).length) return out;
   const shift = xs(true).length ? Math.min(...xs(true)) - Math.min(...xs(false)) : 0, moved = (x) => x >= mid;
   const flow = items.map((i) => (moved(i.x) ? { ...i, x: i.x - shift, y: i.y + page.height, own: i } : { ...i, own: i }));
@@ -96,25 +102,26 @@ export function mounts(page, items, H, state, used) {
   const heads = boxes.filter((b) => /^Level$/.test(clean(cellText(b))) && boxes.some((c) => near(c.y1, b.y1) && /^Accuracy$/.test(clean(cellText(c)))));
   {
     const tables = heads.sort((a, b) => a.y1 - b.y1), lines = linesOf(flow.filter((i) => !i.mark), 3);
-    const names = tables.map((t) => [...lines].reverse().find((r) => r.y < t.y1 && r.y > t.y1 - 90 && r.items.some((i) => H(i) && i.s > 12.5)));
+    const names = tables.map((t) => [...lines].reverse().find((r) => r.y < t.y1 && r.y > t.y1 - 90 && r.items.some((i) => H(i) && i.s > (single ? 10.8 : 12.5) && (!single || /Price:/.test(r.text)))));
     tables.forEach((t, n) => {
       const title = names[n];
       if (!title) return;
-      const name = clean(linesOf(title.items.filter(H)).map((r) => r.text).join(" ")), ref = clean(title.text).match(/\((see [^)]+)\)/)?.[1] ?? "", end = (names[n + 1]?.y ?? Infinity) - 14;
+      const name = clean(linesOf(title.items.filter(H)).map((r) => r.text).join(" ")).replace(/\s*(?:\(see [^)]*\))?\s*Price:.*$/, ""), ref = clean(title.text).match(/\((see [^)]+)\)/)?.[1] ?? "", end = (names[n + 1]?.y ?? Infinity) - 14;
       const f = {}, label = "Price|Appropriate Level|Intelligence|Perception|Language|Weak Point|Movement Speed";
-      const said = joinLines(lines.filter((r) => r.y > title.y + 4 && r.y < t.y1).map((r) => r.text)).split(new RegExp(`(${label})\\s*:`));
+      const said = joinLines(lines.filter((r) => r.y > title.y - (single ? 1 : -4) && r.y < t.y1).map((r) => r.text)).split(new RegExp(`(${label})\\s*:`));
       for (let k = 1; k < said.length; k += 2) f[said[k]] = clean(said[k + 1]);
       const cols = boxes.filter((b) => near(b.y1, t.y1) && near(b.y2, t.y2)).sort((a, b) => a.x1 - b.x1).map((b) => ({ ...b, name: clean(cellText(b)) }));
-      const body = [];
+      const body = [], stop = boxes.filter((b) => b.y1 > t.y2 && /^Unique Skills$/.test(cellText(b))).map((b) => b.y1).sort((a, b) => a - b)[0] ?? Infinity;
       let bottom = t.y2;
-      for (const b of boxes.filter((b) => b.y1 > t.y2 - 2 && b.x1 > cols[0].x1 - 3 && b.x2 < cols.at(-1).x2 + 3).sort((a, b) => a.y1 - b.y1)) { if (b.y1 - bottom > 3) break; body.push(b); bottom = Math.max(bottom, b.y2); }
+      for (const b of boxes.filter((b) => b.y1 > t.y2 - 2 && b.y1 < stop - 1 && b.x1 > cols[0].x1 - 3 && b.x2 < cols.at(-1).x2 + 3).sort((a, b) => a.y1 - b.y1)) { if (b.y1 - bottom > 3) break; body.push(b); bottom = Math.max(bottom, b.y2); }
       const colOf = (b) => cols.find((c) => midX(b) > c.x1 && midX(b) < c.x2)?.name, levels = body.filter((b) => colOf(b) === "Level" && b.items.length);
       const rest = lines.filter((r) => r.y > bottom && r.y < end), main = clean(rest.map((r) => r.text).join(" ")).match(/Main Section:\s*([^:]+?)(?=\s+Unique Skills|$)/)?.[1] ?? "";
       const skillAt = rest.findIndex((r) => /^Unique Skills/.test(r.text)), storyAt = rest.findIndex((r) => /^Description/.test(r.text));
-      const abilities = [];
+      const abilities = [], bar = single && skillAt >= 0 ? boxes.find((b) => near(b.y2, rest[skillAt].y, 5) && /^Unique Skills$/.test(cellText(b))) : null;
+      const sides = bar ? boxes.filter((b) => b.items.length && b.y1 > bar.y2 - 2 && b.y2 < end + 14).sort((a, b) => (Math.abs(a.y1 - b.y1) > 3 ? a.y1 - b.y1 : a.x1 - b.x1)).filter((b, k) => !k || b.x2 - b.x1 < page.width * 0.6 || MARKED.test(cellText(b)) || /^●/.test(cellText(b))).map((b) => b.items) : [];
       let sect = "", open = false;
       const left = Math.min(...rest.map((r) => r.x));
-      for (const r of skillAt < 0 ? [] : rest.slice(skillAt + 1, storyAt < 0 ? undefined : storyAt)) {
+      for (const r of skillAt < 0 || single ? [] : rest.slice(skillAt + 1, storyAt < 0 ? undefined : storyAt)) {
         const tx = clean(r.text);
         if (/^●/.test(tx)) { sect = tx.replace(/^●\s*/, ""); open = false; continue; }
         if (MARKED.test(tx)) { abilities.push({ name: tx.replace(MARKED, "").trim(), kind: MARKS.find(([re]) => re.test(tx))?.[1] ?? "constant", sect, body: [] }); open = true; continue; }
@@ -124,8 +131,8 @@ export function mounts(page, items, H, state, used) {
         open = false;
         if (!a.body.length || r.x - left > 6) a.body.push([tx]); else a.body.at(-1).push(tx);
       }
-      const skills = abilities.map((a) => { const cut = a.name.match(/^(.*?)\s*(\/\s*(?:Rider (?:Level|Class)|Prerequisite).*|\[Prerequisite.*)$/i); return { name: (cut?.[1] ?? a.name).replace(/\s*\/$/, "").trim() || a.name, kind: a.kind, text: [a.sect && !/^all sections?$/i.test(a.sect) ? `${a.sect} section only.` : "", cut ? clean(cut[2].replace(/^\//, "")) : "", ...a.body.map(joinLines)].filter(Boolean).join("\n") || a.name }; });
-      const story = storyAt < 0 ? "" : paras(rest.slice(storyAt + 1).filter((r) => !/^Illustration/.test(r.text)).flatMap((r) => r.items));
+      const skills = single ? (skillAt < 0 ? [] : skillsOf(rest.slice(skillAt + 1).flatMap((r) => r.items), page.width / 2, sides)).map((a) => { const cut = splitName(a.name); return cut ? { ...a, name: cut[0], text: [cut[1], a.text === a.name ? "" : a.text].filter(Boolean).join("\n") } : a; }) : abilities.map((a) => { const cut = splitName(a.name); return { name: cut?.[0] ?? a.name.replace(/\s*\/$/, "").trim(), kind: a.kind, text: [a.sect && !/^all sections?$/i.test(a.sect) ? `${a.sect} section only.` : "", cut?.[1] ?? "", ...a.body.map(joinLines)].filter(Boolean).join("\n") || a.name }; });
+      const story = sides.length ? paras(rest.slice(skillAt + 1).flatMap((r) => r.items).filter((i) => !sides.some((b) => b.includes(i)) && !H(i))) : storyAt < 0 ? "" : paras(rest.slice(storyAt + 1).filter((r) => !/^Illustration/.test(r.text)).flatMap((r) => r.items));
       for (const lv of levels) {
         const inRow = body.filter((b) => midY(b) > lv.y1 && midY(b) < lv.y2), ys = inRow.filter((b) => /Style/.test(colOf(b))).sort((a, b) => a.y1 - b.y1);
         const get = (y, re) => clean(cellText(body.find((b) => re.test(colOf(b) ?? "") && b.y1 < y && b.y2 > y)));
@@ -134,6 +141,7 @@ export function mounts(page, items, H, state, used) {
         const w = key(main).split(" ")[0], p = w ? parts.findIndex((x) => key(x.name).includes(w)) : 0;
         const y0 = midY(ys[0]);
         if (p > 0) parts.unshift(...parts.splice(p, 1));
+        if (single) state.monsters = [...lines].reverse().find((r) => r.y < title.y && r.items.every(H) && monsterClass(r.text) !== "Other")?.text ?? state.monsters;
         out.push({
           kind: "monster", mount: name, name: levels.length > 1 ? `${name} (Level ${int(cellText(lv))})` : name, page: page.num, level: int(cellText(lv)), classType: monsterClass(state.monsters), intelligence: f.Intelligence ?? "", perception: f.Perception ?? "", disposition: "", soulscars: 0, language: f.Language ?? "", habitat: "",
           obscurity: 0, vulnerability: 0, weakness: /^none$/i.test(f["Weak Point"] ?? "") ? "" : f["Weak Point"] ?? "", initiative: 0, move: f["Movement Speed"] ?? "", fortitude: int(get(y0, /^Fort/)), willpower: int(get(y0, /^Will/)), parts, abilities: structuredClone(skills), loot: [], extra: null,
@@ -247,7 +255,7 @@ export function spellBoxes(page, items, H, state, used, levelOf) {
     if (!eff || eff.y1 - l.y1 > 140) continue;
     const head = items.filter((i) => i.x > l.x1 && i.x < costs.x1 && i.y > costs.y1 - 1 && i.y < costs.y2 + 2), nameItems = head.filter((i) => H(i) && i.s >= 9);
     if (!nameItems.length) continue;
-    const name = clean(joinLines(linesOf(nameItems).map((r) => r.text))).replace(/[⏩△]\s*/gu, ""), marks = head.map((i) => i.t).join("");
+    const { name, needs } = reputationIn(clean(joinLines(linesOf(nameItems).map((r) => r.text))).replace(/[⏩△]\s*/gu, "")), marks = head.map((i) => i.t).join("");
     const mp = text.get(right(costs)[0]) ?? "", row = right(l), next = (r, re) => { const k = r.findIndex((b) => re.test(text.get(b))); return k < 0 ? "" : text.get(r[k + 1]) ?? ""; };
     const area = next(row, /^Range/), cut = area.lastIndexOf("/"), sums = sum ? right(sum) : [];
     const inEff = boxes.filter((b) => b.items.length && b !== eff && b.x1 > eff.x2 - 3 && b.x1 < l.x1 + page.width * 0.48 && b.y1 > eff.y1 - 2 && b.y2 < eff.y2 + 2 && (b.x1 < page.width / 2) === (l.x1 < page.width / 2));
@@ -256,11 +264,11 @@ export function spellBoxes(page, items, H, state, used, levelOf) {
     const nums = valueRow.map((b) => text.get(b)), power = nums.length >= 11 && nums.slice(0, 11).every((n) => /^\d+$/.test(n)) ? nums.map(Number) : null, critText = power ? nums[11] ?? "" : "";
     const inTable = new Set(power ? [...headRow, ...valueRow] : []), rest = inEff.filter((b) => !inTable.has(b)), body = rest.length ? richText(rest) : { text: "", rows: [] };
     const effect = [body.text, ...body.rows.map((r) => r.filter(Boolean).join(" | "))].filter(Boolean).join("\n");
-    const crit = "③④⑤⑥⑦⑧⑨⑩⑪⑫".indexOf(critText) + 3 || 0, level = levelOf(state.school, name), heals = !!power && /\b(?:heals?|restores?|recovers?)\b/i.test(effect) && !/\bdamage\b/i.test(effect), minor = /⏩/u.test(marks), prep = /△/u.test(marks);
+    const crit = "③④⑤⑥⑦⑧⑨⑩⑪⑫".indexOf(critText) + 3 || 0, said = state.said(page, nameItems[0]), school = said.school || state.school || schoolByName(name), level = said.level || levelOf(school, name), heals = !!power && /\b(?:heals?|restores?|recovers?)\b/i.test(effect) && !/\bdamage\b/i.test(effect), minor = /⏩/u.test(marks), prep = /△/u.test(marks);
     out.push({
-      kind: "spell", name, page: page.num, school: state.school, level: level || 1, mp: int(mp.replace(/^MP/i, "")), target: text.get(row[0]) ?? "", range: cut > 0 ? area.slice(0, cut).trim() : area, format: cut > 0 ? area.slice(cut + 1).replace(/^-$/, "").trim() : "",
-      duration: next(row, /^Duration/), resistance: next(row, /^Res/).replace(/\/ /, "/").replace(/^Neg$/i, "Negates").replace(/^Can't$/i, "Cannot be resisted"), attribute: next(sums, /^Type/), power: power?.[0] ?? null, powerTable: power?.slice(1, 11) ?? null, crit: crit >= 3 && critText ? crit : 10, heals, god: "", minor, prep,
-      text: [[minor ? "It can be cast with a Minor Action." : "", prep ? "It can be used during Combat Preparation." : "", /&/.test(mp) ? `Cost: ${mp}.` : ""].filter(Boolean).join(" "), effect].filter(Boolean).join("\n"), warnings: level ? [] : ["The spell level is printed as a picture and is not known for this spell. Set it before importing."],
+      kind: "spell", name, page: page.num, school, level: level || 1, mp: int(mp.replace(/^MP/i, "")), target: text.get(row[0]) ?? "", range: cut > 0 ? area.slice(0, cut).trim() : area, format: cut > 0 ? area.slice(cut + 1).replace(/^-$/, "").trim() : "",
+      duration: next(row, /^Duration/), resistance: next(row, /^Res/).replace(/\/ /, "/").replace(/^Neg$/i, "Negates").replace(/^Can't$/i, "Cannot be resisted"), attribute: next(sums, /^Type/), power: power?.[0] ?? null, powerTable: power?.slice(1, 11) ?? null, crit: crit >= 3 && critText ? crit : 10, heals, god: school === "priest" ? said.god ?? "" : "", minor, prep,
+      text: [[minor ? "It can be cast with a Minor Action." : "", prep ? "It can be used during Combat Preparation." : "", /&/.test(mp) ? `Cost: ${mp}.` : "", needs].filter(Boolean).join(" "), effect].filter(Boolean).join("\n"), warnings: level ? [] : ["The spell level is printed as a picture and is not known for this spell. Set it before importing."],
     });
     for (const i of [...head, ...boxes.filter((b) => b.x1 > l.x1 - 6 && b.x1 < l.x1 + page.width * 0.48 && (b.x1 < page.width / 2) === (l.x1 < page.width / 2) && b.y1 > costs.y1 - 3 && b.y2 < eff.y2 + 3).flatMap((b) => b.items)]) used.add(i);
   }

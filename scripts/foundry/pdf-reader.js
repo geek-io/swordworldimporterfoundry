@@ -1,6 +1,8 @@
 /** Reads a PDF in the browser with the bundled PDF.js: positioned text for the parsers, and the book's own pictures. */
 import { path } from "../constants.js";
 import { entryKey } from "../core/build.js";
+import { alphaBounds, cutOut, squared, toBlob } from "./canvas.js";
+import { looksPrinted } from "./ocr.js";
 
 let lib = null;
 async function pdfjs() {
@@ -37,6 +39,27 @@ export function cellBoxes({ OPS, Util }, ops, vp) {
   return [...out.values()];
 }
 
+/** Where the pictures of a page stand: the reader leaves them out, so that a placement followed by nothing marks one. [[x1, y1, x2, y2]] */
+export function pictureBoxes({ OPS, Util }, ops, vp) {
+  let m = [1, 0, 0, 1, 0, 0];
+  const stack = [], out = [];
+  ops.fnArray.forEach((fn, i) => {
+    const a = ops.argsArray[i];
+    if (fn === OPS.save) stack.push(m);
+    else if (fn === OPS.transform) m = Util.transform(m, a);
+    else if (fn === OPS.paintFormXObjectBegin) { stack.push(m); if (a[0]) m = Util.transform(m, a[0]); }
+    else if (fn === OPS.restore || fn === OPS.paintFormXObjectEnd) {
+      if (ops.fnArray[i - 1] === OPS.transform || ops.fnArray[i - 1] === OPS.paintImageXObject) {
+        const t = Util.transform(vp.transform, m), xs = [t[4], t[4] + t[0], t[4] + t[2], t[4] + t[0] + t[2]], ys = [t[5], t[5] + t[1], t[5] + t[3], t[5] + t[1] + t[3]];
+        const box = [Math.max(0, Math.min(...xs)), Math.max(0, Math.min(...ys)), Math.min(vp.width, Math.max(...xs)), Math.min(vp.height, Math.max(...ys))].map((v) => Math.round(v));
+        if ((box[2] - box[0]) * (box[3] - box[1]) > vp.width * vp.height * 0.03 && box[2] > box[0] && box[3] > box[1]) out.push(box);
+      }
+      m = stack.pop() ?? m;
+    }
+  });
+  return out;
+}
+
 /** The bookmarks of a PDF with their place on the page: Map(page number -> [{ level, text, x, y }]). */
 export async function bookmarks(pdf) {
   const out = new Map();
@@ -58,7 +81,7 @@ export async function bookmarks(pdf) {
   return out;
 }
 
-/** Text of a PDF file, as pages of { num, width, height, items, cells, marks }. */
+/** Text of a PDF file, as pages of { num, width, height, items, cells, pics, marks }. */
 export async function readPdfText(file, progress = () => {}) {
   const pdf = await open(file, { maxImageSize: 1 });   // decoding pictures is by far the slowest part and is not needed here
   const js = await pdfjs(), pages = [], marks = await bookmarks(pdf);
@@ -71,12 +94,41 @@ export async function readPdfText(file, progress = () => {}) {
       const [x, y] = vp.convertToViewportPoint(i.transform[4], i.transform[5]);
       return { x, y, w: i.width, s: Math.hypot(i.transform[2], i.transform[3]), f: fontName(page, i.fontName), t: i.str };
     });
-    pages.push({ num: n, width: vp.width, height: vp.height, items, cells: cellBoxes(js, ops, vp), marks: marks.get(n) ?? [] });
+    pages.push({ num: n, width: vp.width, height: vp.height, items, cells: cellBoxes(js, ops, vp), pics: pictureBoxes(js, ops, vp), marks: marks.get(n) ?? [] });
     page.cleanup();
     progress(n, pdf.numPages);
   }
   await pdf.destroy();
   return pages;
+}
+
+/**
+ * What text recognition finds on the pages of a PDF that hold a picture instead of text, such as character sheets, maps and
+ * whole scans: [{ num, width, height, lines, forms, title }] in the units of the page. `stop()` ends the work early.
+ */
+export async function readPictures(file, pages, ocr, { progress = () => {}, stop = () => false } = {}) {
+  const chars = (p) => p.items.reduce((n, i) => n + i.t.trim().length, 0), part = (p) => Math.max(0, ...p.pics.map(([x, y, x2, y2]) => (x2 - x) * (y2 - y))) / (p.width * p.height);
+  const bare = (p) => chars(p) < 40 && !(p.num === 1 && pages.length > 4), todo = pages.filter((p) => bare(p) || (part(p) > 0.3 && chars(p) < 700)); // dense text over a big picture is a page background
+  if (!todo.length) return [];
+  const pdf = await open(file), out = [];
+  let next = 0, done = 0;
+  await Promise.all(Array.from({ length: ocr.size }, async () => {
+    while (next < todo.length && !stop()) {
+      const p = todo[next++];
+      try {
+        const page = await pdf.getPage(p.num), source = { width: p.width, height: p.height, draw: (long) => renderPage(page, long / Math.max(p.width, p.height)) };
+        // beside text only something printed is worth a look, such as a filled-in sheet, and not a painting
+        if (bare(p) || looksPrinted(await source.draw(500))) {
+          const r = await ocr.read(source, { deep: true });
+          if (r.lines.length && (bare(p) || r.forms.length)) out.push({ ...r, num: p.num, bare: bare(p), title: [...p.items].filter((i) => /\p{L}{3}/u.test(i.t)).sort((a, b) => b.s - a.s)[0]?.t.trim() ?? "" });
+        }
+        page.cleanup();
+      } catch (err) { console.warn(`Sword World Importer | page ${p.num} could not be read as a picture`, err); }
+      progress(++done, todo.length);
+    }
+  }));
+  await pdf.destroy();
+  return out.sort((a, b) => a.num - b.num);
 }
 
 /** Pictures drawn on a page, with their place on the page: [{ id, x, y, x2, y2 }]. */
@@ -129,53 +181,6 @@ function toCanvas(js, img, max = 1024) {
   return d;
 }
 
-/** Bounds of the visible pixels, and whether any pixel is see-through. */
-function alphaBounds(c) {
-  const { width: w, height: h } = c, d = c.getContext("2d").getImageData(0, 0, w, h).data;
-  let x1 = w, y1 = h, x2 = -1, y2 = -1, clear = 0;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const a = d[(y * w + x) * 4 + 3];
-    if (a < 24) clear++; else { if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y; }
-  }
-  return { x1, y1, x2, y2, clear: clear / (w * h) };
-}
-
-/** The largest figure on a white page, cut out: white that reaches the edge becomes see-through, and so does everything else that is not joined to the figure. */
-function cutOut(c) {
-  const { width: w, height: h } = c, g = c.getContext("2d", { willReadFrequently: true }), img = g.getImageData(0, 0, w, h), d = img.data, group = new Int32Array(w * h), paper = (n) => Math.min(d[n * 4], d[n * 4 + 1], d[n * 4 + 2]) > 238;
-  const fill = (start, id, test) => {
-    const todo = [start];
-    let size = 0;
-    group[start] = id;
-    while (todo.length) {
-      const n = todo.pop(), x = n % w;
-      size++;
-      for (const m of [x ? n - 1 : -1, x < w - 1 ? n + 1 : -1, n - w, n + w]) if (m >= 0 && m < w * h && !group[m] && test(m)) { group[m] = id; todo.push(m); }
-    }
-    return size;
-  };
-  for (let n = 0; n < w * h; n++) { const x = n % w; if ((x === 0 || x === w - 1 || n < w || n >= w * (h - 1)) && !group[n] && paper(n)) fill(n, 1, paper); }
-  let best = 0, most = 0;
-  for (let n = 0, id = 2; n < w * h; n++) if (!group[n]) { const size = fill(n, id, () => true); if (size > most) { most = size; best = id; } id++; }
-  if (!best) return null;
-  for (let n = 0; n < w * h; n++) if (group[n] !== best) d[n * 4 + 3] = 0;
-  g.putImageData(img, 0, 0);
-  return c;
-}
-
-/** Trim to the visible part and centre it on a transparent square, so sheets and token frames do not distort it. */
-function squared(c, b = alphaBounds(c)) {
-  if (b.x2 < 0) return null;
-  const w = b.x2 - b.x1 + 1, h = b.y2 - b.y1 + 1, side = Math.min(512, Math.max(w, h)), k = side / Math.max(w, h);
-  const s = document.createElement("canvas");
-  s.width = s.height = side;
-  const g = s.getContext("2d");
-  g.imageSmoothingQuality = "high";
-  g.drawImage(c, b.x1, b.y1, w, h, (side - w * k) / 2, (side - h * k) / 2, w * k, h * k);
-  return s;
-}
-const blobOf = (c) => new Promise((r) => c.toBlob(r, "image/webp", 0.9));
-
 async function renderPage(page, scale) {
   const vp = page.getViewport({ scale }), c = document.createElement("canvas");
   c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
@@ -207,7 +212,10 @@ export async function extractArt(file, entries, { art = true, progress = () => {
   for (const e of entries) {
     if (art && e.art?.page) want(e.art.page, { type: "art", e });
     if (e.critCells) want(e.page, { type: "crit", e });
-    if (art && e.kind === "journal") for (const p of e.pages ?? []) if (p.image) want(p.image, { type: "page", n: p.image });
+    if (art && e.kind === "journal") for (const p of e.pages ?? []) {
+      if (p.image) want(p.image, { type: "page", n: p.image });
+      for (const [, n, box] of (p.html ?? "").matchAll(/data-swi-pic="(\d+):([\d,]+)"/g)) want(Number(n), { type: "part", id: `${n}:${box}`, box: box.split(",").map(Number) });
+    }
   }
   if (!byPage.size) return out;
   const js = await pdfjs(), pdf = await open(file);
@@ -219,7 +227,18 @@ export async function extractArt(file, entries, { art = true, progress = () => {
         const c = await renderPage(page, 3);
         for (const j of jobs.filter((x) => x.type === "crit")) { const crit = criticalFrom(c, j.e.critCells, 3); if (crit) j.e.crit = crit; }
       }
-      if (jobs.some((j) => j.type === "page")) { const b = await blobOf(await renderPage(page, 2.5)); if (b) out.set(`page:${n}`, { blob: b, name: `page-${n}` }); }
+      if (jobs.some((j) => j.type === "page")) { const b = await toBlob(await renderPage(page, 2.5)); if (b) out.set(`page:${n}`, { blob: b, name: `page-${n}` }); }
+      const partsOf = jobs.filter((j) => j.type === "part");
+      if (partsOf.length) {
+        const c = await renderPage(page, 2.5);
+        for (const { id, box } of partsOf) {
+          const [x, y, x2, y2] = box.map((v) => Math.round(v * 2.5)), cut = document.createElement("canvas");
+          cut.width = x2 - x; cut.height = y2 - y;
+          cut.getContext("2d").drawImage(c, -x, -y);
+          const b = await toBlob(cut);
+          if (b) out.set(`page:${id}`, { blob: b, name: `page-${id.replace(/\D+/g, "-")}` });
+        }
+      }
       const arts = jobs.filter((j) => j.type === "art");
       if (arts.length) {
         const seen = new Map();
@@ -234,10 +253,10 @@ export async function extractArt(file, entries, { art = true, progress = () => {
           const a = e.art;
           let pick = null;
           if (a.crop) {
-            const [x, y, x2, y2] = a.crop.map((v) => Math.round(v * 3)), part = document.createElement("canvas");
+            const [x, y, x2, low] = a.crop.map((v) => Math.round(v * 3)), y2 = a.face ? Math.min(low, y + x2 - x) : low, part = document.createElement("canvas");
             part.width = x2 - x; part.height = y2 - y;
             part.getContext("2d", { willReadFrequently: true }).drawImage(drawn, -x, -y);
-            const cut = a.paper ? part : cutOut(part);   // thin line art would lose its white parts
+            const cut = a.paper || a.face ? part : cutOut(part);   // thin line art would lose its white parts
             if (cut) pick = squared(cut);
           } else if (a.portrait) {
             // the page frame is drawn first, the character over it
@@ -261,7 +280,7 @@ export async function extractArt(file, entries, { art = true, progress = () => {
             }
             if (best) pick = squared(best.c, best.b);
           }
-          const blob = pick ? await blobOf(pick) : null;
+          const blob = pick ? await toBlob(pick) : null;
           if (blob) { e.artKey = entryKey(e); out.set(e.artKey, { blob, name: e.artKey.replace(/[^a-z0-9-]+/g, "-") }); }
         }
       }

@@ -1,25 +1,25 @@
 /** Browser window: search every Sword World compendium, preview, drag, copy to the world or give to a character. */
 import { MODULE_ID, path, t } from "../constants.js";
-import { KINDS, ABILITIES, CLASS_TYPES, ARMOR_CATEGORIES, ITEM_TYPES, MONSTER_CLASSES, WEAPON_CATEGORIES, schoolLabel } from "../core/kinds.js";
+import { ARTS, KINDS, ABILITIES, CLASS_TYPES, ARMOR_CATEGORIES, ITEM_TYPES, MONSTER_CLASSES, WEAPON_CATEGORIES, schoolLabel } from "../core/kinds.js";
 import { has, key, stripHtml } from "../core/util.js";
 import { SwiApp, DialogV2 } from "./base-app.js";
 import { BuilderApp, entryFromDocument } from "./builder-app.js";
 import { openCharacterWizard, openMonsterGenerator } from "./system-api.js";
 import { importToWorld } from "./writer.js";
 
-const BY_TYPE = { weapon: "weapon", armor: "armor", accessory: "accessory", item: "gear", spell: "spell", enhancearts: "technique", magicalsong: "technique", ridingtrick: "technique", alchemytech: "technique", phasearea: "technique", tactics: "technique", infusion: "technique", barbarousskill: "technique", essenceweave: "technique", combatability: "feat", skill: "class", raceability: "raceability", language: "language", check: "check", monster: "monster", character: "character", npc: "character" };
-const FIELDS = ["type", "folder", "img", "formula", `flags.${MODULE_ID}.source`, `flags.${MODULE_ID}.page`, `flags.${MODULE_ID}.mirrorOf`, "system.category", "system.type", "system.usage", "system.rank", "system.price", "system.power", "system.usepower", "system.level", "system.basempcost", "system.pp", "system.accpart", "system.dodge", "system.checkabi", "system.checkskill", "system.classType", "system.monlevel", "system.race", "system.skilltype", "system.cond", "system.condtype"];
+const BY_TYPE = { weapon: "weapon", armor: "armor", accessory: "accessory", item: "gear", spell: "spell", enhancearts: "technique", magicalsong: "art", ridingtrick: "art", alchemytech: "art", phasearea: "art", tactics: "art", infusion: "art", barbarousskill: "technique", essenceweave: "art", combatability: "feat", skill: "class", raceability: "raceability", language: "language", check: "check", monster: "monster", character: "character", npc: "npc" };
+const FIELDS = ["type", "folder", "img", "formula", `flags.${MODULE_ID}.source`, `flags.${MODULE_ID}.page`, `flags.${MODULE_ID}.mirrorOf`, "system.category", "system.type", "system.usage", "system.rank", "system.price", "system.power", "system.usepower", "system.level", "system.basempcost", "system.pp", "system.accpart", "system.dodge", "system.checkabi", "system.checkskill", "system.classType", "system.monlevel", "system.race", "system.skilltype", "system.cond", "system.condtype", "system.secret"];
 const LIMIT = 200;
 
 /** The value each kind can be narrowed by, and the short detail line shown in the list. */
 const SUB = {
   weapon: (s) => WEAPON_CATEGORIES[s.category] ?? s.category, armor: (s) => ARMOR_CATEGORIES[s.category] ?? s.category, gear: (s) => ITEM_TYPES[s.type ?? ""] ?? s.type, spell: (s) => schoolLabel(s.type), monster: (s) => MONSTER_CLASSES[s.classType] ?? s.classType,
-  accessory: (s) => (s.accpart ? game.i18n.localize(CONFIG.SW25?.accparts?.[s.accpart] ?? s.accpart) : ""), character: (s) => s.race, feat: (s) => (s.condtype === "learn" ? "Automatic" : s.type === "declaration" ? "Active" : "Passive"), class: (s) => CLASS_TYPES[s.skilltype] ?? "",
+  accessory: (s) => (s.accpart ? game.i18n.localize(CONFIG.SW25?.accparts?.[s.accpart] ?? s.accpart) : ""), character: (s) => s.race, npc: (s) => s.race, feat: (s) => (s.secret ? "School Secrets" : s.condtype === "learn" ? "Automatic" : s.type === "declaration" ? "Active" : "Passive"), class: (s) => CLASS_TYPES[s.skilltype] ?? "",
 };
 const price = (s) => (Number(s.price) ? `${s.price} G` : "");
 const DETAIL = {
   weapon: (s) => [s.usage, has(s.power) && s.usepower ? `power ${s.power}` : "", price(s)], armor: (s) => [`defense ${s.pp ?? 0}`, price(s)], gear: (s) => [price(s)], accessory: (s) => [price(s)], spell: (s) => [`level ${s.level ?? 1}`, `MP ${s.basempcost ?? 0}`],
-  monster: (s) => [`level ${s.monlevel ?? 1}`], check: (s) => [ABILITIES[s.checkabi] ?? "", s.checkskill === "adv" ? "Adventurer level" : s.checkskill], feat: (s) => [s.cond], technique: (s) => [`MP ${s.basempcost ?? 0}`],
+  monster: (s) => [`level ${s.monlevel ?? 1}`], check: (s) => [ABILITIES[s.checkabi] ?? "", s.checkskill === "adv" ? "Adventurer level" : s.checkskill], feat: (s) => [s.cond], technique: (s) => [`level ${s.level ?? 1}`, `MP ${s.basempcost ?? 0}`], art: (s) => [`level ${s.level ?? 1}`],
 };
 const levelOf = (r) => Number(r.kind === "monster" ? r.system.monlevel : r.system.level) || 0;
 
@@ -54,7 +54,7 @@ export class BrowserApp extends SwiApp {
           if (!kind) return null;
           if (i.flags?.[MODULE_ID]?.mirrorOf) return null;   // the wizard's copy of an entry that is listed from its own book
           const f = i.flags?.[MODULE_ID] ?? {}, system = i.system ?? {}, folder = p.folders.get(i.folder);
-          const sub = SUB[kind]?.(system) || (["raceability", "language", "check"].includes(kind) ? folder?.name : "") || "";
+          const sub = (kind === "art" ? (system.type === "final" ? ARTS.finale : Object.values(ARTS).find((a) => a.type === i.type))?.label : SUB[kind]?.(system)) || (["raceability", "language", "check"].includes(kind) ? folder?.name : "") || "";
           const detail = [...(DETAIL[kind]?.(system) ?? []), kind === "table" ? i.formula : ""].filter(Boolean).join(" · ");
           return { uuid: i.uuid, name: i.name, img: i.img || "icons/svg/book.svg", kind, type: p.documentName, system, sub, detail, source: f.source || p.title, page: f.page, search: key(`${i.name} ${sub} ${detail}`) };
         }).filter(Boolean);

@@ -6,8 +6,10 @@ import { sectionsFromPages, sectionsFromText, readFields, rowsText, powerTable }
 import { contentItems } from "./layout.js";
 import { isCharacterSheet, isMonsterSheet, parseCharacterSheet, parseMonsterSheet, modFixed, monsterClass, monsterSkills, weaponCategory } from "./parse-sheets.js";
 import { abilityOf, classInfo, schoolOf } from "./kinds.js";
-import { isRulebook, parseRulebook } from "./parse-rulebook.js";
-import { rulebookJournals } from "./rulebook-journals.js";
+import { contentOf, isRulebook, parseRulebook } from "./parse-rulebook.js";
+import { markedJournals, rulebookJournals } from "./rulebook-journals.js";
+import { people } from "./parse-people.js";
+import { MONSTER_WORDS } from "./rulebook-data.js";
 import { ratingOf } from "./power.js";
 import { clean, esc, int, key, titleCase, has, joinLines } from "./util.js";
 
@@ -274,6 +276,28 @@ function fromCharacters(chars) {
   return out;
 }
 
+/** The kind of a creature whose book does not print it, from what its stat block says and from its name. */
+export function guessMonster(e) {
+  const skills = (e.abilities ?? []).map((a) => key(a.name)).join(" | "), words = key(e.name).split(" "), said = key(`${e.language} ${e.intelligence}`);
+  if (/mechanical body/.test(skills) || /mechan|magitech/.test(key(e.perception))) return "Machine";
+  if (/undead body|body of the dead|undeath/.test(skills)) return "Undead";
+  if (/(?:magic(?:al)? creature|construct|golem|stone|created) body/.test(skills)) return "MagicCreature";
+  for (const w of words) for (const [type, list] of Object.entries(MONSTER_WORDS)) if (list.split(" ").includes(w)) return type;
+  if (/daemonic/.test(said) && !e.soulscars) return "Daemon";
+  if (/animal/.test(key(e.intelligence))) return "Animal";
+  if (e.soulscars >= 5) return "Undead";
+  if (e.soulscars >= 2 && !/^none$/.test(key(e.language))) return "Barbarous";
+  if (/trade common/.test(said)) return "Human";
+  return /servant|command|instructed/.test(key(`${e.intelligence} ${e.disposition}`)) ? "MagicCreature" : "Other";
+}
+
+/** The journals of a book: by its printed headings, or by the bookmarks of the PDF where the headings do not divide the text. */
+function bookJournals(printed, pages, used) {
+  if (printed.length > 4) return printed;
+  const marked = markedJournals(pages, used);
+  return marked.length > printed.length ? marked : printed;
+}
+
 /** Parse a paginated document. Returns { entries, pages, textPages }. */
 export function parsePages(pages) {
   if (isRulebook(pages)) {
@@ -281,7 +305,9 @@ export function parsePages(pages) {
     // a weapon listed in two categories, such as a dagger that can be thrown, stays two entries
     const seen = new Map();
     for (const e of book.entries) if (e.kind === "weapon") { const k = key(e.name); if (seen.has(k) && seen.get(k) !== e.category) e.variant = e.category; else seen.set(k, e.category); }
-    return { entries: [...mergeEntries(book.entries), ...rulebookJournals(book.pages, book.used, book.isHeading)], pages: pages.length, textPages: pages.filter((p) => p.items.length > 8).length };
+    for (const e of book.entries) if (e.kind === "monster" && e.classType === "Other") { e.classType = guessMonster(e); e.warnings = [...e.warnings, e.classType === "Other" ? "The book does not print what kind of monster this is." : "The book does not print what kind of monster this is. It was worked out from its name and values."]; }
+    const named = new Set(book.entries.filter((e) => ["character", "monster"].includes(e.kind)).map((e) => key(e.name)));
+    return { entries: [...mergeEntries(book.entries), ...people(book.pages, contentOf).filter((e) => !named.has(key(e.name))), ...bookJournals(rulebookJournals(book.pages, book.used, book.isHeading), book.pages, book.used)], pages: pages.length, textPages: pages.filter((p) => p.items.length > 8).length };
   }
   const entries = [], skip = new Set(), chars = [];
   const textPages = pages.filter((p) => p.items.length > 8).length;
@@ -306,7 +332,7 @@ export function parsePages(pages) {
   const merged = mergeEntries([...found.filter((e) => e.kind === "class"), ...entries, ...found.filter((e) => e.kind !== "class"), ...fromCharacters(chars)]);
   // list items such as "Mana Crystal (5pts)" that are only a variant of a full entry are not separate things
   const named = merged.filter((e) => !(e.fromList && merged.some((o) => o !== e && !o.fromList && key(e.name).startsWith(`${key(o.name)} `))));
-  return { entries: [...named, ...chars, ...journalsFrom(sections, imagePages)], pages: pages.length, textPages };
+  return { entries: [...named, ...chars, ...people(titled, contentOf), ...bookJournals(journalsFrom(sections, imagePages), pages)], pages: pages.length, textPages };
 }
 
 /** Parse plain text, Markdown or text taken out of HTML or DOCX. */
