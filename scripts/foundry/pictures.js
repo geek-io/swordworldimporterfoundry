@@ -36,14 +36,15 @@ const PART = { weapon: [0.42, 0.44, 0.92, 1], gear: [0.27, 0, 0.55, 0.92], armor
 export async function readImages(files, name, { ocr = null, progress = () => {}, stop = () => false } = {}) {
   const art = new Map(), reads = [], pictures = [], scans = [], sorted = [...files].sort((a, b) => (a.dir ?? "").localeCompare(b.dir ?? "") || a.name.localeCompare(b.name, undefined, { numeric: true }));
   const images = new Map();
-  let next = 0, done = 0;
+  let next = 0, done = 0, unread = 0;
   await Promise.all(Array.from({ length: ocr?.size ?? 2 }, async () => {
     while (next < sorted.length) {
       const num = ++next, file = sorted[num - 1];
       try {
         const img = await createImageBitmap(file), base = clean(file.name.replace(/\.[a-z0-9]+$/i, "").replace(/_/g, " ")), token = isToken(img), whole = [0, 0, img.width, img.height];
         // a token has no print on it, and a frame would only be misread
-        const r = ocr && !stop() && !(token && img.width / img.height > 0.6 && img.width / img.height < 1.6) ? await ocr.read(Ocr.source(img), { deep: true }) : { lines: [], forms: [] };
+        const wanted = ocr && !ocr.broken && !stop() && !(token && img.width / img.height > 0.6 && img.width / img.height < 1.6);
+        const r = (wanted && await ocr.read(Ocr.source(img), { deep: true }).catch((err) => { unread++; console.warn(`Sword World Importer | no text read from ${file.name}`, err); })) || { lines: [], forms: [] };
         images.set(num, { base, dir: file.dir ?? "" });
         if (r.forms.length) {
           reads.push({ ...r, num, file: base, title: "" });
@@ -77,7 +78,7 @@ export async function readImages(files, name, { ocr = null, progress = () => {},
   const names = new Map();
   for (const p of pictures) names.set(key(p.name), (names.get(key(p.name)) ?? 0) + 1);
   for (const p of pictures) if (names.get(key(p.name)) > 1 && p.group) p.name = `${p.group}: ${p.name}`;
-  return { name, pictures: true, entries: [...entries.map((e) => { delete e.file; return e; }), ...pictures.filter((p) => !p.failed).sort((a, b) => a.num - b.num)], art, notes: pictures.some((p) => p.failed) ? ["badpicture"] : [] };
+  return { name, pictures: true, entries: [...entries.map((e) => { delete e.file; return e; }), ...pictures.filter((p) => !p.failed).sort((a, b) => a.num - b.num)], art, notes: [...(pictures.some((p) => p.failed) ? ["badpicture"] : []), ...(ocr?.broken ? ["noocr"] : unread ? ["unread"] : [])] };
 }
 
 /** Say for every picture which entries it belongs to: those of the books read just now, and those in the compendiums. */

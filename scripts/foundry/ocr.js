@@ -1,5 +1,6 @@
 /** Text recognition for pictures and for PDF pages that are pictures, with the bundled Tesseract. Nothing leaves the browser. */
 import { path } from "../constants.js";
+import { within, wrapped } from "./background.js";
 import { LAYOUTS, boxOn, findLayouts } from "../core/ocr-layouts.js";
 
 const DIGITS = { n: true, s: true };
@@ -80,8 +81,13 @@ function isPrint(c) {
 /** A page with print on it, even where a first look finds no words. */
 export const looksPrinted = isPrint;
 
+/** Longest wait in milliseconds for the first start, with its 7 MB to load, and for one picture. */
+const START = 90000, JOB = 90000;
+
 export class Ocr {
-  #lib; #count; #workers = []; #free = []; #waiting = [];
+  #lib; #count; #workers = new Set(); #starting = 0; #free = []; #waiting = [];
+  /** Why text recognition does not work in this browser, once that is known. */
+  broken = null;
   constructor(lib, count) { this.#lib = lib; this.#count = count; }
 
   get size() { return this.#count; }
@@ -90,25 +96,61 @@ export class Ocr {
     const lib = (await import(foundry.utils.getRoute(path("vendor/tesseract/tesseract.esm.min.js")))).default;
     return new Ocr(lib, count);
   }
-  async #worker() {
-    if (this.#free.length) return this.#free.pop();
-    if (this.#workers.length < this.#count) {
-      const base = new URL(foundry.utils.getRoute(path("vendor/tesseract/")), location.href).href;
-      const made = this.#lib.createWorker("eng", 1, { workerPath: `${base}worker.min.js`, corePath: `${base}tesseract-core-simd-lstm.wasm.js`, langPath: base.replace(/\/$/, ""), workerBlobURL: false, cacheMethod: "none" });
-      this.#workers.push(made);
-      return { api: await made, mode: "" };
+  /** Start the recognition. Where the browser does not take the worker from its own address, it goes through one of this page. */
+  async #start() {
+    const base = new URL(foundry.utils.getRoute(path("vendor/tesseract/")), location.href).href;
+    let last;
+    for (const direct of [true, false]) {
+      const workerPath = direct ? `${base}worker.min.js` : wrapped(`${base}worker.min.js`);
+      let made;
+      try {
+        return await within(new Promise((ok, no) => {   // a missing part is only told to the error handler
+          made = this.#lib.createWorker("eng", 1, { workerPath, corePath: `${base}tesseract-core-simd-lstm.wasm.js`, langPath: base.replace(/\/$/, ""), workerBlobURL: false, cacheMethod: "none", errorHandler: (e) => no(e instanceof Error ? e : new Error(String(e))) });
+          made.then(ok, no);
+        }), START, "Starting text recognition");
+      } catch (err) { last = err instanceof Error ? err : new Error(String(err ?? "worker did not start")); made?.then((w) => w.terminate(), () => {}); }
+      finally { if (!direct) URL.revokeObjectURL(workerPath); }
     }
-    return new Promise((r) => this.#waiting.push(r));
+    throw last;
+  }
+  async #worker() {
+    if (this.broken) throw this.broken;
+    if (this.#free.length) return this.#free.pop();
+    if (this.#workers.size + this.#starting >= this.#count) return new Promise((ok, no) => this.#waiting.push({ ok, no }));
+    this.#starting++;
+    try {
+      const w = { api: await this.#start(), mode: "" };
+      this.#workers.add(w);
+      return w;
+    } catch (err) {
+      if (this.#workers.size || this.#starting > 1) return new Promise((ok, no) => this.#waiting.push({ ok, no }));   // another one may do
+      this.broken = err;
+      console.error("Sword World Importer | text recognition does not start", err);
+      for (const w of this.#waiting.splice(0)) w.no(err);
+      throw err;
+    } finally { this.#starting--; }
   }
   /** Run a job with a worker of its own. More jobs than workers wait in line. */
   async #with(mode, job) {
     const w = await this.#worker();
+    let lost = false;
     try {
-      if (w.mode !== mode) { await w.api.setParameters({ tessedit_pageseg_mode: mode === "page" ? "3" : mode === "b" ? "6" : mode === "one" ? "10" : "7", tessedit_char_whitelist: mode in DIGITS ? "0123456789+-()d|" : "" }); w.mode = mode; }
-      return await job(w.api);
-    } finally { const next = this.#waiting.shift(); if (next) next(w); else this.#free.push(w); }
+      return await within((async () => {
+        if (w.mode !== mode) { await w.api.setParameters({ tessedit_pageseg_mode: mode === "page" ? "3" : mode === "b" ? "6" : mode === "one" ? "10" : "7", tessedit_char_whitelist: mode in DIGITS ? "0123456789+-()d|" : "" }); w.mode = mode; }
+        return await job(w.api);
+      })().catch((err) => { throw err instanceof Error ? err : new Error(String(err)); }), JOB, "Reading a picture");
+    } catch (err) { lost = true; throw err; }
+    finally {
+      if (!lost) { const next = this.#waiting.shift(); if (next) next.ok(w); else this.#free.push(w); }
+      else {   // a worker that failed or hangs is not used again: the next in line gets a new one
+        this.#workers.delete(w);
+        Promise.resolve(w.api.terminate()).catch(() => {});
+        const next = this.#waiting.shift();
+        if (next) this.#worker().then(next.ok, next.no);
+      }
+    }
   }
-  async close() { await Promise.all(this.#workers.map(async (w) => (await w).terminate())); this.#workers = []; this.#free = []; }
+  async close() { await Promise.all([...this.#workers].map((w) => w.api.terminate())); this.#workers.clear(); this.#free = []; }
 
   /** Lines of a picture: [{ b: [x1, y1, x2, y2], size, words: [{ t, c, b }] }] in the units of the picture. */
   async lines(canvas, scale = 1) {
