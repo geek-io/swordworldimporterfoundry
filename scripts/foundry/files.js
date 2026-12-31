@@ -33,12 +33,13 @@ export async function readFile(file, { hint = "", art = true, ocr = null, stop =
   let book;
   if (ext === "pdf") {
     const pages = await readPdfText(file, (n, all) => progress("read", n, all));
-    const reads = ocr && pages.some((p) => p.pics.length) ? await readPictures(file, pages, await ocr(), { stop, progress: (n, all) => progress("ocr", n, all) }) : [];
+    const reader = ocr && pages.some((p) => p.pics.length) ? await ocr() : null;
+    const reads = reader ? await readPictures(file, pages, reader, { stop, progress: (n, all) => progress("ocr", n, all) }) : [];
     const scan = pages.filter((p) => p.items.length > 8).length < pages.length * 0.3;
     if (scan) for (const r of reads) if (r.bare && !r.forms.length && goodWords(r.lines) > 5) pages[r.num - 1] = { ...pages[r.num - 1], items: pageFromLines(r.num, r.width, r.height, r.lines).items };
     const { entries: read, textPages } = parsePages(pages), sheets = formEntries(nameSheets(reads, pages)), known = new Set(sheets.map((e) => `${e.kind}|${key(e.name)}`));
     const entries = [...addPictureText(read, scan ? [] : reads).filter((e) => !known.has(`${e.kind}|${key(e.name)}`)), ...sheets];
-    book = { name, whole: true, entries, notes: [...(textPages === 0 && !entries.length ? ["scan"] : textPages < pages.length * 0.5 && !ocr ? ["partscan"] : []), ...(stop() ? ["stopped"] : [])], art: new Map() };
+    book = { name, whole: true, entries, notes: [...(textPages === 0 && !entries.length ? ["scan"] : textPages < pages.length * 0.5 && !ocr ? ["partscan"] : []), ...(reader?.broken ? ["noocr"] : []), ...(stop() ? ["stopped"] : [])], art: new Map() };
     book.art = await extractArt(file, entries, { art, progress: (n, all) => progress("art", n, all) });
   } else if (ext === "json") book = await fromJson(await file.text(), name, guess);
   else if (ext === "csv" || ext === "tsv") book = { name, entries: fromRows(readCsv(await file.text()), guess), notes: [] };

@@ -65,6 +65,14 @@ Importing the same book again replaces its entries but keeps their links. Turn t
 
 **Licences.** The module's code is under the [MIT License](LICENSE). Icons are from [RPG-Awesome](licenses/RPG-Awesome-BSD-2-Clause.txt) by Daniela Howe and Ivan Montiel (BSD 2-Clause "Simplified" License) and [game-icons.net](licenses/Game-icons-CC-BY-3.0.txt) (CC BY 3.0), see [Icon credits](ICON-CREDITS.md). PDFs are read with [PDF.js](vendor/pdfjs/LICENSE) (Apache License 2.0), and pictures with [Tesseract.js](vendor/tesseract/LICENSE.md) and [Tesseract](vendor/tesseract/LICENSE-core) (Apache License 2.0). This is an unofficial fan project. *Sword World* belongs to its respective owners.
 
+# v 0.2.4
+
+**PDFs and pictures import again on servers where other modules or settings get in the way.**
+
+- **"Unexpected enumerable property".** Some modules and scripts add a function such as `subarray` to every list on the page, and the PDF reader then refused every PDF. The importer now hides such additions from listings, where they keep working, and reads PDFs in a background worker of its own.
+- **Picture import no longer stops halfway.** When text recognition (OCR) could not start, later pictures waited for it forever. Now it tries a second way to start. If that fails too, the pictures are imported without their text, and the window says so.
+- **One bad picture no longer holds up the rest.** Reading the text of a picture is given up after 90 seconds, and the import goes on.
+
 # v 0.2.3
 
 **The whole library: rulebooks, supplements, campaigns, replays and novels, and pictures with OCR.**

@@ -1,6 +1,6 @@
 # Testing
 
-What has been checked for v 0.2.3, and what has not.
+What has been checked for v 0.2.4, and what has not. Counts of the library are from v 0.2.3.
 
 **Automated tests** (`node --test tests/core.test.mjs`, Node 22): CSV, Excel, Word, HTML, Markdown, loose JSON and Foundry exports, every builder form, multi-part monsters, Power Table recognition, the interface texts, a made-up book in the Core Rulebook layout, the folder order, headings from bookmarks and item boxes as in Epic Treasury, stat blocks in two columns and action charts as in Monstrous Lore, gear lists with a Power Table for each weapon, starting languages, matching picture files by name, and a character sheet read from a picture. 19 of 19 pass.
 
@@ -19,6 +19,8 @@ What has been checked for v 0.2.3, and what has not.
 Core Rulebook II, Magus Arts and Barbarous Rage were also imported through the window in Chromium, with stand-ins for the Foundry client. The Primer, Core Rulebook I, Epic Treasury and Monstrous Lore still give every entry they gave in v 0.2.2.
 
 **OCR**: the 14 sample characters of Core Rulebook III, the sheets of Arcane Relic, the four sample characters of Tales of the Dragon's Remains Blade, the cards of the Starter Set and a scanned PDF. Names, classes and levels are right on nearly all of them. Single scores and names of feats or gear are misread now and then. 281 of 285 token files find their monster by name.
+
+**Pages where something is in the way** (v 0.2.4), in Chromium with stand-ins for the Foundry client: *Vice City* gives its 122 entries with `subarray` added to every list, with another copy of PDF.js on the page, and with background workers blocked in part or completely. Twelve pictures are imported with OCR working, blocked, without its language file, and with one picture that never comes back. v 0.2.3 failed or stopped in these cases. Which module adds `subarray` on the server that reported it is not known.
 
 **Known gaps**: *Classes Breakdown* could not be downloaded and was not tried. A few stat blocks in unusual layouts stay text in the journal, for example in Bellfishers and Eris.
 

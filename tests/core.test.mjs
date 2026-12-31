@@ -1,4 +1,5 @@
 // Run with: node --test tests/core.test.mjs
+import { hideAdditions } from "../scripts/foundry/background.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
@@ -85,6 +86,17 @@ test("multi-part monster", () => {
   assert.equal(data.flags.sw25.sections.length, 2); assert.equal(data.system.hp.max, 50); assert.equal(data.items.length, 3);
 });
 test("power ratings are recognized by their printed row", () => assert.equal(ratingOf([1, 2, 3, 4, 5, 5, 6, 7, 7, 8]), 17));
+test("additions of other modules to every list are hidden and keep working", () => {
+  const list = [1, 2, 3], thing = {};
+  Array.prototype.subarray = Array.prototype.slice; Object.prototype.extra = () => 1;
+  try {
+    assert.deepEqual(hideAdditions(), ["subarray", "extra"]);
+    const seen = [];
+    for (const k in []) seen.push(k);
+    for (const k in thing) seen.push(k);
+    assert.deepEqual(seen, []); assert.deepEqual(list.subarray(1), [2, 3]); assert.equal(thing.extra(), 1);
+  } finally { delete Array.prototype.subarray; delete Object.prototype.extra; }
+});
 test("every text key used by the code and templates exists", () => {
   const lang = JSON.parse(readFileSync(new URL("../lang/en.json", import.meta.url))).SWI;
   for (const f of ["main.js", "foundry/importer-app.js", "foundry/builder-app.js", "foundry/browser-app.js", "foundry/writer.js"]) {

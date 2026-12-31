@@ -11,6 +11,8 @@
       "scan": "This PDF has no readable text. It is probably a scan. Turn on \"Read text in pictures (OCR)\" and read it again.",
       "partscan": "More than half of the pages have no readable text, so some content may be missing. Turn on \"Read text in pictures (OCR)\" to read them too.",
       "stopped": "Reading text in pictures was stopped, so entries from later pictures may be missing.",
+      "noocr": "Text recognition (OCR) could not start in this browser, so nothing was read from pictures. The pictures themselves are kept. The browser console says why.",
+      "unread": "The text on some pictures could not be read. The pictures themselves are kept.",
       "badpicture": "Some picture files could not be opened and were left out.",
       "empty": "No Sword World content was recognized. If this is a table, go back and choose what it contains.",
       "ytsheet": "A ytsheet monster could not be read by the Sword World 2.5 system."

@@ -1,10 +1,11 @@
 /** Reads a PDF in the browser with the bundled PDF.js: positioned text for the parsers, and the book's own pictures. */
 import { path } from "../constants.js";
 import { entryKey } from "../core/build.js";
+import { hideAdditions, moduleWorker } from "./background.js";
 import { alphaBounds, cutOut, squared, toBlob } from "./canvas.js";
 import { looksPrinted } from "./ocr.js";
 
-let lib = null;
+let lib = null, background;
 async function pdfjs() {
   if (!lib) {
     lib = await import(foundry.utils.getRoute(path("vendor/pdfjs/pdf.min.mjs")));
@@ -16,8 +17,12 @@ async function pdfjs() {
 const fontName = (page, id) => { try { return page.commonObjs.get(id)?.name ?? ""; } catch { return ""; } };
 
 async function open(file, options = {}) {
+  hideAdditions();
   const js = await pdfjs(), base = foundry.utils.getRoute(path("vendor/pdfjs/"));
-  return js.getDocument({ data: new Uint8Array(await file.arrayBuffer()), fontExtraProperties: true, verbosity: 0, wasmUrl: `${base}wasm/`, standardFontDataUrl: `${base}standard_fonts/`, ...options }).promise;
+  // our own worker: PDF.js would read on the page itself, among the other modules, when one of those has loaded its own copy
+  background ??= moduleWorker(new URL(js.GlobalWorkerOptions.workerSrc, location.href).href).then((port) => (port ? new js.PDFWorker({ port, verbosity: 0 }) : null));
+  const worker = await background;
+  return js.getDocument({ data: new Uint8Array(await file.arrayBuffer()), fontExtraProperties: true, verbosity: 0, wasmUrl: `${base}wasm/`, standardFontDataUrl: `${base}standard_fonts/`, ...(worker ? { worker } : {}), ...options }).promise;
 }
 
 /** Rectangles of table cells: word processors clip the text of every cell to its box. [[x1, y1, x2, y2]] */
@@ -113,7 +118,7 @@ export async function readPictures(file, pages, ocr, { progress = () => {}, stop
   const pdf = await open(file), out = [];
   let next = 0, done = 0;
   await Promise.all(Array.from({ length: ocr.size }, async () => {
-    while (next < todo.length && !stop()) {
+    while (next < todo.length && !stop() && !ocr.broken) {
       const p = todo[next++];
       try {
         const page = await pdf.getPage(p.num), source = { width: p.width, height: p.height, draw: (long) => renderPage(page, long / Math.max(p.width, p.height)) };
